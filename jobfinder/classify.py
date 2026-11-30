@@ -478,6 +478,45 @@ def outside_regions(location, wanted, remote_status="") -> str:
             f"{', '.join(names.get(r, r) for r in wanted)}")
 
 
+# full-time or part-time, as the offer states it (the website's employment type, the title, then the text)
+# 'temps plein ou partiel', 'full or part time': both offered (the full-time words are found as well)
+_PART_TIME = re.compile(r"\b(temps partiel|part time|mi temps|teilzeit|tiempo parcial|tempo parziale|ou partiel|or part)\b")
+_FULL_TIME = re.compile(r"\b(temps plein|temps complet|full time|full or|vollzeit|tiempo completo|tempo pieno)\b")
+_HOURS = re.compile(r"\b(\d{1,2}(?:[.,]\d+)?) ?(?:h|heures?|hours?)(?: ?00)? ?(?:/|par|per|[aà] la|hebdo\w*|by)? ?"
+                    r"(?:semaine|week|hebdo\w*)\b")
+WORK_TIMES = {"full": "Full-time", "part": "Part-time"}
+
+
+def work_time(employment_type="", title="", text="") -> str:
+    """'full', 'part' or '' (not stated, or both offered: 'temps plein ou partiel'). The website's employment type is
+    believed first, then the title, then the offer's text (its words, else its weekly hours: under 35 h is part-time).
+    The words looked for have no accent: lower case is enough (removing the accents of every text took 5 s for 4,000)."""
+    text = (text or "")[:6000].lower()
+    for src in (employment_type, title, text):
+        t = re.sub(r"[_\-‐‑]", " ", str(src or "").lower())
+        part, full = bool(_PART_TIME.search(t)), bool(_FULL_TIME.search(t))
+        if part != full:
+            return "part" if part else "full"
+        if part and full:
+            return ""
+    hours = {float(h.replace(",", ".")) for h in _HOURS.findall(text)}
+    hours = {h for h in hours if 4 <= h <= 48}
+    if hours and len({h < 35 for h in hours}) == 1:
+        return "part" if min(hours) < 35 else "full"
+    return ""
+
+
+def outside_work_time(wanted, employment_type="", title="", text="") -> str:
+    """Why an offer is not of the working time the user wants ('' when it is, when any is wanted, or when the offer does
+    not say it)."""
+    if wanted not in WORK_TIMES:
+        return ""
+    got = work_time(employment_type, title, text)
+    if not got or got == wanted:
+        return ""
+    return f"{WORK_TIMES[got].lower()} offer, you look for {WORK_TIMES[wanted].lower()}"
+
+
 def _part_country(p: str):
     if _FR_MARK_RX.search(p):
         return "FR"

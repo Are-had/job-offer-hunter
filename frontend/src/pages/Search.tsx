@@ -272,6 +272,12 @@ function Analysis({ running }: { running: boolean }) {
       <Pills label="I am looking for" options={Object.keys(meta.offer_types)} value={types} format={(o) => meta.offer_types[o]}
         onChange={(v) => save("profile", { offer_types: v.length ? v : types })} />
       <p className="muted small">Pick each type you want. An offer that does not state its contract is kept: its type shows as 'not stated'.</p>
+      <div style={{ marginTop: 14 }}>
+        <Seg label="Working time" options={["", ...Object.keys(meta.work_times)]} value={p.work_time ?? ""}
+          format={(o) => (o ? meta.work_times[o] : "Any")} onChange={(v) => save("profile", { work_time: v })} />
+        <p className="muted small">Read from the website's employment type, the title, then the offer's text ('temps partiel',
+          '24 h par semaine'). An offer that does not say it, or offers both, is kept.</p>
+      </div>
       <Where regions={meta.regions} value={p.regions ?? []} onChange={(v) => save("profile", { regions: v })} />
       <div style={{ marginTop: 14 }}>
         <Seg label="Published within" options={meta.presets} value={preset} onChange={(v) => save("config", { date_preset: v })} />

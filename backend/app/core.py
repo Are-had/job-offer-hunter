@@ -17,8 +17,8 @@ if str(ROOT) not in sys.path:
 
 from jobfinder import llm, market  # noqa: E402
 from jobfinder.analysis import analyze_pipeline  # noqa: E402
-from jobfinder.classify import (KIND_GROUPS, KIND_LABEL, OFFER_TYPES, contract_type, fr_regions, regions_of,  # noqa: E402
-                                wanted_types)
+from jobfinder.classify import (KIND_GROUPS, KIND_LABEL, OFFER_TYPES, WORK_TIMES, contract_type, fr_regions,  # noqa: E402
+                                regions_of, wanted_types, work_time)
 from jobfinder.config import (APPLICANT_DEFAULT, CONFIG_DEFAULT, PRESET_DAYS, PROFILE_DEFAULT,  # noqa: E402
                               run_profile, upgrade_config, upgrade_profile)
 from jobfinder.scan import Progress, run_scan  # noqa: E402
@@ -125,13 +125,26 @@ class Scanner:
 SCANNER = Scanner()
 
 
+_TIMES: dict = {}  # (uid, content hash) -> 'Full-time' | 'Part-time' | 'not stated': the offer's text is read once
+
+
+def time_label(j: Job) -> str:
+    """'Full-time', 'Part-time' or 'not stated', as the offer states it (classify.work_time)."""
+    key = (j.uid, j.content_hash, j.employment_type)
+    if key not in _TIMES:
+        _TIMES[key] = WORK_TIMES.get(work_time(j.employment_type, j.title, j.description), "not stated")
+    return _TIMES[key]
+
+
 def warm_regions():
-    """The region of every place of the open folder's offers, worked out once in the background: the Results page does
-    not wait for it (about 3 s for a thousand places)."""
+    """The region of every place and the working time of every offer of the open folder, worked out once in the
+    background: the Results page does not wait for them (a few seconds for thousands of offers)."""
     try:
         with SessionLocal() as s:
             for (loc,) in s.query(Job.location_original).distinct():
                 region_names(loc)
+            for j in s.query(Job).filter(Job.status.notin_(["out_of_range", "dismissed"])).yield_per(200):
+                time_label(j)  # and the working time of each offer
     except Exception:  # pragma: no cover - only a head start: the page works it out itself otherwise
         pass
 
@@ -186,6 +199,7 @@ def offer_row(j: Job, mark=None) -> dict:
                 published=f"{j.pub_date:%Y-%m-%d}" if j.pub_date else "",
                 online_since=online_for((j.extra or {}).get("first_seen")),
                 type=TYPE_LABEL.get(offer_type(j), "not stated"), region=region_names(j.location_original or j.city),
+                time=time_label(j),
                 topics=", ".join(r.get("research_topics") or ti.get("topics", [])),
                 relevance=j.relevance_score, match=j.match_score, link=link, status=j.status,
                 applied=bool(mark and mark.state == "applied"), comment=(mark.note or "") if mark else "",
@@ -206,7 +220,7 @@ def meta() -> dict:
     return {"offer_types": OFFER_TYPES, "job_types": list(KIND_GROUPS["job"]), "presets": PRESETS,
             "search_modes": SEARCH_MODES, "providers": list(cfg["providers"]), "provider_labels": PROVIDER_LABEL,
             "paid_providers": sorted(llm.PAID), "type_labels": TYPE_LABEL, "kind_labels": KIND_LABEL,
-            "status_labels": STATUS_LABEL, "regions": fr_regions()}
+            "status_labels": STATUS_LABEL, "regions": fr_regions(), "work_times": WORK_TIMES}
 
 
 def wanted(prof: dict) -> list[str]:

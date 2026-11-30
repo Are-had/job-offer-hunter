@@ -11,7 +11,7 @@ export interface Folders { active: string; folders: Folder[] }
 
 export interface Offer {
   uid: string; title: string; company: string; location: string; published: string; online_since: string;
-  type: string; region: string; topics: string; relevance: number | null; match: number | null; link: string | null;
+  type: string; region: string; time: string; topics: string; relevance: number | null; match: number | null; link: string | null;
   status: string; applied: boolean; comment: string; not_checked: boolean; why: string;
 }
 
@@ -67,6 +67,7 @@ export interface Meta {
   offer_types: Dict; job_types: string[]; presets: string[]; search_modes: Dict; providers: string[];
   provider_labels: Dict; paid_providers: string[]; type_labels: Dict; kind_labels: Dict; status_labels: Dict;
   regions: Dict;  // '11': 'Île-de-France'
+  work_times: Dict;  // 'full': 'Full-time', 'part': 'Part-time'
 }
 
 // the settings are free-form dictionaries saved as they are (config, profile, applicant)

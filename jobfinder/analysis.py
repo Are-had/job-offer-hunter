@@ -15,7 +15,8 @@ from typing import Literal, get_args
 
 from pydantic import BaseModel, Field, model_validator
 
-from .classify import KIND_LABEL, OFFER_TYPES, analyze_title, contract_type, outside_regions, type_wanted, wanted_types
+from .classify import (KIND_LABEL, OFFER_TYPES, analyze_title, contract_type, outside_regions, outside_work_time, type_wanted,
+                       wanted_types)
 from .config import run_config, utcnow
 from .cv import _ws, match_job
 from .dates import NO_DATE, date_candidates, date_decision, describe_candidates, parse_date, refine_job_date, text_publication_date
@@ -201,6 +202,10 @@ def analyze_job(s, job: Job, profile, cfg, keys=None, second=False):
     quoted = res.contract_evidence if len(ev) >= 3 and re.search(rf"(?<!\w){re.escape(ev)}(?!\w)",
                                                                  _ws(f"{job.title} {full}")) else ""
     res.contract_type = contract_type(res.contract_kind, job.title, job.employment_type, quoted)
+    # the working time, once the offer's whole text is read (the list of offers often has no text)
+    other_time = outside_work_time(profile.get("work_time"), job.employment_type, job.title, full)
+    if other_time:
+        return _exclude(s, job, res, "working time: " + other_time)
     proven =lambda ev: bool(ev) and len(_ws(ev)) >= 4 and _ws(ev) in _ws(full)
     flags = []
     # ---- publication date: deterministic text evidence first, then the AI's choice among the dates of the text

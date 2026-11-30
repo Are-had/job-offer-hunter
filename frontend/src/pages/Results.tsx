@@ -23,6 +23,7 @@ export default function ResultsPage() {
   const [q, setQ] = useState("");
   const [kinds, setKinds] = useState<string[]>([]);
   const [places, setPlaces] = useState<string[]>([]);
+  const [times, setTimes] = useState<string[]>([]);
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "match", desc: true });
   const [sel, setSel] = useState<string | null>(null);
   const [autofill, setAutofill] = useState<string | null>(null);
@@ -44,6 +45,7 @@ export default function ResultsPage() {
     let v = (offers ?? []).filter(VIEWS[current]);
     if (kinds.length) v = v.filter((o) => kinds.includes(o.type));
     if (places.length) v = v.filter((o) => regionsOf(o).some((r) => places.includes(r)));
+    if (times.length) v = v.filter((o) => times.includes(o.time));
     if (q.trim()) {
       const w = q.trim().toLowerCase();
       v = v.filter((o) => `${o.title} ${o.company} ${o.topics} ${o.type} ${o.comment}`.toLowerCase().includes(w));
@@ -58,13 +60,15 @@ export default function ResultsPage() {
       if (!r && sort.key === "match") r = (a.relevance ?? -1) - (b.relevance ?? -1) || a.published.localeCompare(b.published);
       return sort.desc ? -r : r;
     });
-  }, [offers, current, kinds, places, q, sort]);
+  }, [offers, current, kinds, places, times, q, sort]);
+  const timeList = useMemo(() => ["Full-time", "Part-time", "not stated"]
+    .filter((t) => (offers ?? []).filter(VIEWS[current]).some((o) => o.time === t)), [offers, current]);
   // the regions of the offers of this view only (the excluded ones are in the 'Excluded' view)
   const regionList = useMemo(() => [...new Set((offers ?? []).filter(VIEWS[current]).flatMap(regionsOf))]
     .sort((a, b) => (a === NO_REGION ? 1 : b === NO_REGION ? -1 : a.localeCompare(b, "fr"))), [offers, current]);
 
   const exportCsv = () => {
-    const cols: (keyof Offer)[] = ["applied", "title", "company", "location", "region", "published", "online_since", "type", "topics", "relevance", "match", "link", "comment"];
+    const cols: (keyof Offer)[] = ["applied", "title", "company", "location", "region", "time", "published", "online_since", "type", "topics", "relevance", "match", "link", "comment"];
     const esc = (x: unknown) => `"${String(x ?? "").replace(/"/g, '""')}"`;
     const csv = [cols.join(","), ...rows.map((o) => cols.map((k) => esc(o[k])).join(","))].join("\n");
     const a = document.createElement("a");
@@ -102,6 +106,9 @@ export default function ResultsPage() {
           {regionList.length > 1 && <div style={{ margin: "12px 0" }}>
             <Pills label="Region" options={regionList} value={places} onChange={setPlaces}
               format={(x) => `${x} (${(offers ?? []).filter(VIEWS[current]).filter((o) => regionsOf(o).includes(x)).length})`} /></div>}
+          {timeList.length > 1 && <div style={{ margin: "12px 0" }}>
+            <Pills label="Working time" options={timeList} value={times} onChange={setTimes}
+              format={(x) => `${x} (${(offers ?? []).filter(VIEWS[current]).filter((o) => o.time === x).length})`} /></div>}
           {present.length > 1 && <div style={{ margin: "12px 0" }}>
             <Pills label="Contract" options={present} value={kinds} onChange={setKinds}
               format={(x) => `${x} (${(offers ?? []).filter(VIEWS[current]).filter((o) => o.type === x).length})`} /></div>}
@@ -109,7 +116,7 @@ export default function ResultsPage() {
             <table>
               <thead><tr>
                 <th title="You applied">applied</th>{head("title", "title")}{head("company", "company")}<th>location</th>
-                <th>region</th>{head("published", "published")}<th>online since</th><th>contract</th><th>topics</th>
+                <th>region</th>{head("published", "published")}<th>online since</th><th>contract</th><th>time</th><th>topics</th>
                 {head("relevance", "relevance")}{head("match", "CV match")}<th>offer link</th><th>apply</th><th>my comment</th>
               </tr></thead>
               <tbody>
@@ -121,7 +128,7 @@ export default function ResultsPage() {
                       {o.why && <div className="faint small">set aside: {o.why}</div>}</td>
                     <td>{o.company}</td><td className="muted">{o.location}</td><td className="small">{o.region}</td>
                     <td className="muted">{o.published || "not stated"}</td><td className="muted small">{o.online_since}</td>
-                    <td>{o.type}</td><td className="muted small">{o.topics}</td>
+                    <td>{o.type}</td><td className="small">{o.time}</td><td className="muted small">{o.topics}</td>
                     <td><Score value={o.relevance} /></td><td><Score value={o.match} /></td>
                     <td className="small">{o.link ? <a href={o.link} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}>{o.link}</a> : "—"}</td>
                     <td><button className="btn small" onClick={(e) => { e.stopPropagation(); setSel(o.uid); setAutofill(o.uid); }}>fill</button></td>
@@ -129,8 +136,8 @@ export default function ResultsPage() {
                   </tr>
                 ))}
                 {rows.length === 0 && (
-                  <tr><td colSpan={14} className="muted" style={{ padding: 24, textAlign: "center" }}>
-                    No offer in “{current}”{kinds.length || places.length || q ? " with these filters" : ""}.
+                  <tr><td colSpan={15} className="muted" style={{ padding: 24, textAlign: "center" }}>
+                    No offer in “{current}”{kinds.length || places.length || times.length || q ? " with these filters" : ""}.
                     {current !== "Excluded" && counts["Excluded"] > 0 &&
                       <> {counts["Excluded"]} offers were set aside (another region, a word excluded, not one of your
                         keywords…): <button className="btn small" onClick={() => setView("Excluded")}>see them and why</button></>}

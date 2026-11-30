@@ -257,3 +257,17 @@ def test_a_student_job_is_not_an_internship():
     assert analyze_title("Hôte de caisse", "", student, "Job étudiant").training == "student"  # the website's own tag
     assert analyze_title("Stage - Hôte de caisse", "", student).verdict == "reject"  # an internship stays one
     assert analyze_title("Hôte de Caisse Etudiant", "", {**student, "offer_types": ["cdi"]}).verdict == "reject"
+
+
+def test_full_or_part_time_as_the_offer_states_it():
+    """30 Nov 2026: the user wants to search full-time or part-time offers."""
+    from jobfinder.classify import outside_work_time, work_time
+    assert work_time("FULL_TIME", "Data Scientist") == "full" and work_time("['PART_TIME']", "Vendeur") == "part"
+    assert work_time("", "Employé polyvalent - Temps partiel") == "part"
+    assert work_time("", "Hôte de caisse", "Contrat CDD, 24h par semaine, week-end.") == "part"
+    assert work_time("", "Ingénieur", "Poste à temps plein, 35 heures hebdomadaires") == "full"
+    assert work_time("", "Serveur", "Temps plein ou partiel selon vos disponibilités") == ""  # both: kept either way
+    assert work_time("Temps plein", "Équipier", "temps partiel possible") == "full"  # the website's type first
+    assert work_time("", "Data Analyst", "Rejoignez notre équipe") == ""  # not stated
+    assert outside_work_time("part", "FULL_TIME", "Data Scientist") == "full-time offer, you look for part-time"
+    assert outside_work_time("part", "", "Data Analyst", "") == "" and outside_work_time("", "FULL_TIME", "x") == ""

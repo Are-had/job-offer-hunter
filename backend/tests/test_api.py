@@ -201,3 +201,11 @@ def test_each_offer_says_its_region_and_the_regions_are_listed(client):
     assert regions == {"g1": "Île-de-France", "g2": ""}
     s = client.put("/api/settings/profile", json={"regions": ["11", "84"]}).json()
     assert s["profile"]["regions"] == ["11", "84"]
+
+
+def test_each_offer_says_its_working_time(client):
+    assert client.get("/api/meta").json()["work_times"] == {"full": "Full-time", "part": "Part-time"}
+    _job("t1", employment_type="PART_TIME"), _job("t2", description="Temps plein, 35 h par semaine"), _job("t3")
+    assert {o["uid"]: o["time"] for o in client.get("/api/offers").json()} == {"t1": "Part-time", "t2": "Full-time",
+                                                                             "t3": "not stated"}
+    assert client.put("/api/settings/profile", json={"work_time": "part"}).json()["profile"]["work_time"] == "part"
