@@ -71,7 +71,8 @@ export default function ResultsPage() {
 
   return (
     <>
-      <Hero eyebrow="Offers" title="Results" lead="Every offer found, with its exact link, its publication date and why it was kept.">
+      <Hero eyebrow={scan?.summary.folder ? `Offers · folder “${scan.summary.folder}”` : "Offers"} title="Results"
+        lead="Every offer found in this search folder, with its exact link, its publication date and why it was kept.">
         <Counters />
       </Hero>
       {running && (

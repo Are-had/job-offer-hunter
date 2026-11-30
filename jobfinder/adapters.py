@@ -1808,8 +1808,8 @@ def save_jobspipe_credits(meta):
     if "credits_remaining" not in (meta or {}):
         return
     try:
-        from .store import SessionLocal, set_setting
-        with SessionLocal() as s:
+        from .store import GlobalSession, set_setting  # shared by every search folder
+        with GlobalSession() as s:
             set_setting(s, "jobspipe_credits", {"remaining": meta["credits_remaining"],
                                                 "allowance": meta.get("credits_allowance"), "at": time.time()})
     except Exception:  # pragma: no cover

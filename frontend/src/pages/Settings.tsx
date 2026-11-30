@@ -1,18 +1,20 @@
 // Settings.tsx - the AI model (automatic switching, keys, models) and the search profile. Every change is saved at once.
 import { useEffect, useState } from "react";
 import { api, type KeyState } from "../api";
+import { FolderManager } from "../components/Folders";
 import { Hero, Seg, Toggle, useAction, useToast } from "../components/ui";
 import { useShared } from "../state";
 
 export default function SettingsPage() {
-  const [tab, setTab] = useState<"ai" | "profile">("ai");
+  const [tab, setTab] = useState<"ai" | "profile" | "folders">("ai");
   return (
     <>
       <Hero eyebrow="Preferences" title="Settings" lead="The AI model and your search profile. Every change is saved automatically." />
       <div style={{ marginBottom: 16 }}>
-        <Seg options={["ai", "profile"]} value={tab} onChange={setTab} format={(t) => (t === "ai" ? "AI model" : "Search profile")} />
+        <Seg options={["ai", "profile", "folders"]} value={tab} onChange={setTab}
+          format={(t) => ({ ai: "AI model", profile: "Search profile", folders: "Search folders" })[t]} />
       </div>
-      {tab === "ai" ? <AiModel /> : <Profile />}
+      {tab === "ai" ? <AiModel /> : tab === "profile" ? <Profile /> : <FolderManager />}
     </>
   );
 }

@@ -11,7 +11,7 @@ from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel
 
-from .core import READ_OUTCOME, SCANNER, load_settings, models_caption, offer_row, scan_profile
+from .core import READ_OUTCOME, SCANNER, folder_name, load_settings, models_caption, offer_row, scan_profile
 from jobfinder import market
 from jobfinder.scan import PROBLEM_ORDER, site_problem
 from jobfinder.store import (CVDocument, Job, OfferMark, SessionLocal, Source, file_coverage, forget_recent_offers,
@@ -29,7 +29,7 @@ def summary() -> dict:
                     relevant=s.query(Job).filter(Job.status == "relevant").count(),
                     review=s.query(Job).filter(Job.status == "review").count(),
                     applied=s.query(OfferMark).filter(OfferMark.state == "applied").count(),
-                    running=SCANNER.running)
+                    running=SCANNER.running, folder=folder_name())
 
 
 @router.get("/summary")

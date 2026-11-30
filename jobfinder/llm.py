@@ -15,7 +15,7 @@ import requests
 from pydantic import ValidationError
 
 from .config import LOG
-from .store import ENV_KEYS, AICache, SessionLocal, get_setting, load_keys, set_setting
+from .store import ENV_KEYS, AICache, GlobalSession, get_setting, load_keys, set_setting
 
 
 # --------------------------------------------------------------------------- providers
@@ -425,7 +425,7 @@ GONE_DAYS = 7
 def _gone() -> dict:
     """{'gemini#2|gemini-2.5-flash': time until which it is skipped} (kept in the database)."""
     try:
-        with SessionLocal() as s:
+        with GlobalSession() as s:
             return {k: v for k, v in get_setting(s, "ai_gone", {}).items() if v > time.time()}
     except Exception:  # pragma: no cover - no database (tests): nothing is skipped
         return {}
@@ -433,7 +433,7 @@ def _gone() -> dict:
 
 def mark_gone(step, why):
     try:
-        with SessionLocal() as s:
+        with GlobalSession() as s:
             set_setting(s, "ai_gone", {**_gone(), f"{step[2]}|{step[1]}": time.time() + GONE_DAYS * 86400})
         LOG.info("AI: %s / %s skipped for %d days (%s)", step[2], step[1], GONE_DAYS, str(why)[:80])
     except Exception:  # pragma: no cover
@@ -486,7 +486,7 @@ def update_quota(q, step, day, until=None, error=None, headers=None, now=None):
 def note_quota(step, until=None, error=None):
     """Store one call / refusal of a model on a key (never blocks the analysis)."""
     try:
-        with _QUOTA_LOCK, SessionLocal() as s:
+        with _QUOTA_LOCK, GlobalSession() as s:
             q = update_quota(get_setting(s, QUOTA_KEY, {}), step, time.strftime("%Y-%m-%d"), until, error,
                              getattr(_LAST, "headers", None))
             set_setting(s, QUOTA_KEY, q)
@@ -496,7 +496,7 @@ def note_quota(step, until=None, error=None):
 
 def quota_record() -> dict:
     try:
-        with SessionLocal() as s:
+        with GlobalSession() as s:
             return get_setting(s, QUOTA_KEY, {})
     except Exception:  # pragma: no cover
         return {}

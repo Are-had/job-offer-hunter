@@ -3,8 +3,11 @@
 export type Dict<T = string> = Record<string, T>;
 
 export interface Summary {
-  sites: number; cvs: number; relevant: number; review: number; applied: number; running: boolean;
+  sites: number; cvs: number; relevant: number; review: number; applied: number; running: boolean; folder: string;
 }
+
+export interface Folder { id: string; name: string; active: boolean; sites: number; cvs: number; relevant: number; applied: number }
+export interface Folders { active: string; folders: Folder[] }
 
 export interface Offer {
   uid: string; title: string; company: string; location: string; published: string; online_since: string;

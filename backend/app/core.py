@@ -20,9 +20,9 @@ from jobfinder.classify import KIND_GROUPS, KIND_LABEL, OFFER_TYPES, contract_ty
 from jobfinder.config import (APPLICANT_DEFAULT, CONFIG_DEFAULT, PRESET_DAYS, PROFILE_DEFAULT,  # noqa: E402
                               run_profile, upgrade_config, upgrade_profile)
 from jobfinder.scan import Progress, run_scan  # noqa: E402
-from jobfinder.store import (Job, SessionLocal, Source, get_setting, init_db, keep_recent_offers,  # noqa: E402
-                             keyword_sources, load_keys, scan_ended, scan_running_elsewhere, set_setting,
-                             unfinished_scan, wipe_session_data)
+from jobfinder.store import (FOLDER_SETTINGS, GlobalSession, Job, SessionLocal, Source, active_folder,  # noqa: E402
+                             clear_results, folders, get_setting, init_db, keep_recent_offers, keyword_sources,
+                             load_keys, open_folder, scan_ended, scan_running_elsewhere, set_setting, unfinished_scan)
 from jobfinder.web import offer_link  # noqa: E402
 
 init_db()
@@ -43,24 +43,32 @@ PROVIDER_LABEL = {"ollama": "Ollama (local, free)", "openrouter": "OpenRouter", 
 
 # --------------------------------------------------------------------------- settings and keys
 def load_settings() -> tuple[dict, dict, dict]:
-    """(config, profile, applicant) as saved, upgraded when an older version saved them."""
+    """(config, profile, applicant) as saved, upgraded when an older version saved them. The config (AI model, date
+    range, AI switches) is shared by every search folder; the profile and your details are the active folder's."""
+    with GlobalSession() as g:
+        cfg = get_setting(g, "config", CONFIG_DEFAULT)
+        cfg = {**cfg, "providers": {**CONFIG_DEFAULT["providers"], **(cfg.get("providers") or {})}}
+        cfg, changed = upgrade_config(cfg)
+        if changed:
+            set_setting(g, "config", cfg)
     with SessionLocal() as s:
-        cfg = get_setting(s, "config", CONFIG_DEFAULT)
         prof = get_setting(s, "profile", PROFILE_DEFAULT)
         ap = get_setting(s, "applicant", APPLICANT_DEFAULT)
-        cfg = {**cfg, "providers": {**CONFIG_DEFAULT["providers"], **(cfg.get("providers") or {})}}
         prof, changed = upgrade_profile(prof)
         if changed:
             set_setting(s, "profile", prof)
-        cfg, changed = upgrade_config(cfg)
-        if changed:
-            set_setting(s, "config", cfg)
     return cfg, prof, ap
 
 
 def save_setting(name: str, value: dict):
-    with SessionLocal() as s:
+    """A folder's own settings in its database, the shared ones in the main database."""
+    with (SessionLocal() if name in FOLDER_SETTINGS else GlobalSession()) as s:
         set_setting(s, name, value)
+
+
+def folder_name(fid: str | None = None) -> str:
+    fid = fid or active_folder()
+    return next((f["name"] for f in folders() if f["id"] == fid), fid)
 
 
 def own_keys() -> dict:
@@ -93,6 +101,7 @@ class Scanner:
             prof = scan_profile(resume.get("profile") or prof)
         else:
             with SessionLocal() as s:
+                clear_results(s)  # a new search replaces this folder's results (your marks stay)
                 keyword_sources(s, cfg)  # Hellowork searched with the profile's keywords (when ticked)
                 ids = [r.id for r in s.query(Source).all()]
             prof = scan_profile(prof)
@@ -114,12 +123,9 @@ SCANNER = Scanner()
 
 
 def launch():
-    """At start: a fresh session (the previous one's websites and offers are deleted, your marks and settings stay),
-    unless the last scan did not finish: it waits to be resumed."""
-    with SessionLocal() as s:
-        left = unfinished_scan(s)
-    if not left:
-        wipe_session_data()
+    """At start: the search folder used last is opened again, with its results (each folder keeps its results until a
+    new search in it replaces them; a search that did not finish waits to be resumed)."""
+    open_folder(active_folder())
     with SessionLocal() as s:
         market.run_if_due(s)  # the statistics, every 15 days
 

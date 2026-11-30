@@ -4,6 +4,7 @@ import { BrowserRouter, NavLink, Route, Routes, useLocation } from "react-router
 import "./styles.css";
 import { ToastProvider } from "./components/ui";
 import { SharedProvider, useShared } from "./state";
+import { FolderPicker } from "./components/Folders";
 import SearchPage from "./pages/Search";
 import ResultsPage from "./pages/Results";
 import StatsPage from "./pages/Stats";
@@ -23,6 +24,7 @@ function TopBar() {
         <NavLink to="/quota">AI quota</NavLink>
         <NavLink to="/settings">Settings</NavLink>
       </nav>
+      <FolderPicker />
       <span className={`state state-chip${running ? " live" : ""}`}>
         {running ? <span className="spinner" aria-hidden /> : <span className="dot" />}
         {running ? "Search running" : "Idle"}

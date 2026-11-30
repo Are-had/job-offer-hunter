@@ -9,9 +9,10 @@ import { splitKeywords, useShared } from "../state";
 export default function SearchPage() {
   const { scan } = useShared();
   const running = !!scan?.summary.running;
+  const folder = scan?.summary.folder;
   return (
     <>
-      <Hero eyebrow="Search · 3 steps" title="Find research & engineering offers in France"
+      <Hero eyebrow={folder ? `Search · folder “${folder}”` : "Search · 3 steps"} title="Find research & engineering offers in France"
         lead="Load the career websites, say what you look for, then let the app read every offer, date it, place it and rank it.">
         <Counters />
       </Hero>
@@ -311,7 +312,9 @@ function Analysis({ running }: { running: boolean }) {
         </div>
       )}
       <div className="row">
-        {!left && <button className="btn primary" disabled={running || !sites || noWords || busy} onClick={() => act("/scan/start")}>▶ Start</button>}
+        {!left && <button className="btn primary" disabled={running || !sites || noWords || busy} onClick={() => act("/scan/start")}
+          title="A new search replaces this folder's results (your applications and comments stay)">
+          ▶ Start in “{scan.summary.folder}”</button>}
         <button className="btn" disabled={!running} onClick={() => act("/scan/stop", "Stopping after the current pages…")}>■ Stop</button>
         {!sites && <span className="muted small">Load the career websites first (step 1).</span>}
         {noWords && <span className="muted small">Add at least one keyword (step 2).</span>}

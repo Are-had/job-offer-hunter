@@ -143,7 +143,7 @@ th.sortable { cursor: pointer; user-select: none; } th.sortable:hover { color: v
 tbody tr:hover { background: rgba(143,179,245,.05); }
 tbody tr.sel { background: rgba(46,90,172,.22); }
 tbody tr.clickable { cursor: pointer; }
-td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 td.title { min-width: 260px; }
 .score { display: flex; align-items: center; gap: 8px; min-width: 110px; }
 .score .track { flex: 1; height: 6px; border-radius: 999px; background: var(--surface-2); }
@@ -181,3 +181,9 @@ td.title { min-width: 260px; }
 .toast.error { border-left-color: var(--red); } .toast.ok { border-left-color: var(--green); }
 .empty { text-align: center; padding: 60px 20px; color: var(--ink-dim); }
 .empty b { display: block; color: var(--ink); font-size: 22px; font-weight: 800; margin-bottom: 6px; }
+
+/* ---------- search folders (top bar) */
+.folder-picker { position: relative; display: flex; align-items: center; gap: 8px; margin-left: 8px; }
+.folder-picker select { width: auto; max-width: 340px; padding: 6px 10px; font-size: 14px; }
+.popover { position: absolute; top: calc(100% + 10px); left: 0; z-index: 30; width: 420px; background: var(--surface);
+  border: 1px solid var(--line); border-radius: var(--r); padding: 16px; box-shadow: 0 12px 36px rgba(0,0,0,.55); }

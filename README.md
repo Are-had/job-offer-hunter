@@ -39,6 +39,9 @@ Changes made on top of the original project:
   on the Search page, and filter the results by contract.
 - **Search without AI.** A search by keywords can run with no AI call at all. When every AI quota runs out during a
   search, the search still goes to the end without AI. Offers that the AI did not read are marked *not checked by AI*.
+- **Search folders.** *My job search*, *Student job*, *A friend's internship*: each search folder keeps its own career
+  websites, CVs, keywords, results, applications and statistics, never mixed with another's. The folder is chosen in
+  the top bar; the AI model, keys and quotas are shared.
 - **Applied / removed / comments.** Mark an offer as applied, remove one that does not fit, or add a comment. Applied
   and removed offers never come back in the next searches, and a tracker of your applications can be exported as CSV.
 - **Live view of a search.** A spinning indicator and the offers found so far, each with its link, while the search runs.

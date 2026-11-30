@@ -12,7 +12,7 @@ from pydantic import BaseModel
 from .core import (APPLICANT_DEFAULT, CONFIG_DEFAULT, PROFILE_DEFAULT, PROVIDER_LABEL, load_settings, meta,
                    models_caption, own_keys, save_setting, wanted)
 from jobfinder import llm, market
-from jobfinder.store import ENV_KEYS, SessionLocal, get_setting, save_key
+from jobfinder.store import ENV_KEYS, GlobalSession, SessionLocal, get_setting, save_key
 
 router = APIRouter(prefix="/api")
 DEFAULTS = {"config": CONFIG_DEFAULT, "profile": PROFILE_DEFAULT, "applicant": APPLICANT_DEFAULT}
@@ -189,7 +189,7 @@ def quota():
     jobspipe = None
     jp_key = keys_.get("jobspipe") or os.environ.get("JOBSPIPE_API_KEY", "")
     if jp_key:
-        with SessionLocal() as s:
+        with GlobalSession() as s:
             jp = get_setting(s, "jobspipe_credits", {})
         jobspipe = dict(masked=llm.mask(jp_key), share=_share(jp["remaining"], jp["allowance"]) if jp.get("allowance") else 1.0,
                         text=(f"{jp['remaining']:,} of {jp['allowance']:,} credits left "

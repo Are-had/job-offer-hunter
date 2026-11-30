@@ -6,6 +6,8 @@ import json
 from datetime import datetime, timedelta
 import os
 import re
+import shutil
+from pathlib import Path
 from urllib.parse import urlparse
 
 from sqlalchemy import JSON, Boolean, Column, DateTime, Float, Integer, String, Text, create_engine, event, func
@@ -174,10 +176,6 @@ class RecentOffer(Base):  # kept between sessions for 24 hours: an offer read by
     data = Column(JSON)  # the job's columns, dates as ISO text
 
 
-engine = create_engine(f"sqlite:///{DATA_DIR / 'jobs.db'}", connect_args={"check_same_thread": False})
-
-
-@event.listens_for(engine, "connect")
 def _pragmas(conn, _):
     cur = conn.cursor()
     cur.execute("PRAGMA journal_mode=WAL")
@@ -185,12 +183,24 @@ def _pragmas(conn, _):
     cur.close()
 
 
-SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
+def _make_engine(path: Path):
+    e = create_engine(f"sqlite:///{path}", connect_args={"check_same_thread": False})
+    event.listen(e, "connect", _pragmas)
+    return e
 
 
-def init_db():
-    Base.metadata.create_all(engine)
-    with engine.begin() as conn:  # a database made by an older version gets the new columns
+# The main database (data/jobs.db): the settings every search folder shares (AI model, quotas, the list of folders), and
+# the first folder's offers. Each other search folder has its own database (data/folders/<id>/jobs.db): its websites,
+# CVs, profile, results, your marks and its statistics, never mixed with another folder's.
+engine = _make_engine(DATA_DIR / "jobs.db")
+GlobalSession = sessionmaker(bind=engine, expire_on_commit=False)  # the shared settings, whatever the folder
+SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)  # the active folder (open_folder() rebinds it)
+
+
+def init_db(eng=None):
+    eng = eng if eng is not None else SessionLocal.kw["bind"]
+    Base.metadata.create_all(eng)
+    with eng.begin() as conn:  # a database made by an older version gets the new columns
         have = {r[1] for r in conn.exec_driver_sql("PRAGMA table_info(sources)")}
         for name, kind in (("listed", "INTEGER DEFAULT 0"), ("outcome", "VARCHAR DEFAULT ''"), ("health", "VARCHAR DEFAULT ''"),
                            ("origin", "VARCHAR DEFAULT ''")):
@@ -203,6 +213,137 @@ def init_db():
                            ("last_preset", "VARCHAR DEFAULT ''")):
             if name not in have:
                 conn.exec_driver_sql(f"ALTER TABLE site_memory ADD COLUMN {name} {kind}")
+
+
+# --------------------------------------------------------------------------- search folders
+# 'My job search', 'Student job', 'A friend's internship': each folder keeps its own websites, CVs, profile (keywords,
+# offer types), results and marks. The AI model, the keys and their quotas are shared (one key's quota is one quota).
+FOLDERS_DIR = DATA_DIR / "folders"
+MAIN_FOLDER = {"id": "main", "name": "My search"}
+FOLDER_SETTINGS = ("profile", "applicant")  # kept by each folder; everything else in the settings is shared
+_ENGINES = {"main": engine}
+
+
+def _value(s, key, default):
+    """A setting saved as it is (a list, a text): get_setting merges dictionaries only."""
+    row = s.get(Setting, key)
+    return row.value if row is not None and row.value not in (None, "", []) else default
+
+
+def folders() -> list[dict]:
+    """Every search folder, the first one ('main', in data/jobs.db) first."""
+    with GlobalSession() as s:
+        return [dict(f) for f in _value(s, "folders", [MAIN_FOLDER])]
+
+
+def _save_folders(rows: list[dict]):
+    with GlobalSession() as s:
+        set_setting(s, "folders", rows)
+
+
+def folder_db(fid: str) -> Path:
+    return DATA_DIR / "jobs.db" if fid == "main" else FOLDERS_DIR / fid / "jobs.db"
+
+
+def folder_engine(fid: str):
+    """The database of a folder, opened once (and given the tables of this version)."""
+    if fid not in _ENGINES:
+        if not any(f["id"] == fid for f in folders()):
+            raise KeyError(f"no search folder '{fid}'")
+        folder_db(fid).parent.mkdir(parents=True, exist_ok=True)
+        _ENGINES[fid] = _make_engine(folder_db(fid))
+        init_db(_ENGINES[fid])
+    return _ENGINES[fid]
+
+
+def active_folder() -> str:
+    with GlobalSession() as s:
+        fid = _value(s, "active_folder", "main")
+    return fid if any(f["id"] == fid for f in folders()) else "main"
+
+
+def open_folder(fid: str):
+    """Every database session from now on is this folder's. Never during a scan: its threads use the folder it started in."""
+    SessionLocal.configure(bind=folder_engine(fid))
+    with GlobalSession() as s:
+        set_setting(s, "active_folder", fid)
+
+
+def create_folder(name: str, copy_from: str | None = None, copy_websites: bool = False) -> dict:
+    """A new, empty search folder; optionally with another folder's profile, details and websites (never its CVs, results
+    or marks)."""
+    name = (name or "").strip()[:60]
+    if not name:
+        raise ValueError("Give the folder a name")
+    rows = folders()
+    if any(f["name"].lower() == name.lower() for f in rows):
+        raise ValueError(f"A folder is already named '{name}'")
+    base = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:30] or "folder"
+    fid, n = base, 2
+    while fid == "main" or any(f["id"] == fid for f in rows) or folder_db(fid).parent.exists():
+        fid, n = f"{base}-{n}", n + 1
+    folder = {"id": fid, "name": name}
+    _save_folders(rows + [folder])
+    eng = folder_engine(fid)
+    if copy_from:
+        src = sessionmaker(bind=folder_engine(copy_from))
+        with src() as a, sessionmaker(bind=eng)() as b:
+            for key in FOLDER_SETTINGS:
+                row = a.get(Setting, key)
+                if row is not None:
+                    set_setting(b, key, row.value)
+            if copy_websites:
+                for x in a.query(Source).all():
+                    b.add(Source(url=x.url, label=x.label, enabled=x.enabled, origin=x.origin))
+                b.commit()
+    return folder
+
+
+def rename_folder(fid: str, name: str) -> dict:
+    name = (name or "").strip()[:60]
+    rows = folders()
+    if not name:
+        raise ValueError("Give the folder a name")
+    if any(f["name"].lower() == name.lower() and f["id"] != fid for f in rows):
+        raise ValueError(f"A folder is already named '{name}'")
+    for f in rows:
+        if f["id"] == fid:
+            f["name"] = name
+            _save_folders(rows)
+            return f
+    raise KeyError(f"no search folder '{fid}'")
+
+
+def delete_folder(fid: str):
+    """Deletes a folder and everything in it (its database: websites, results, marks, statistics). The first folder stays."""
+    if fid == "main":
+        raise ValueError("The first folder cannot be deleted (rename it instead)")
+    rows = folders()
+    if not any(f["id"] == fid for f in rows):
+        raise KeyError(f"no search folder '{fid}'")
+    if active_folder() == fid:
+        open_folder("main")
+    eng = _ENGINES.pop(fid, None)
+    if eng is not None:
+        eng.dispose()  # Windows: the database file is closed before the folder is deleted
+    _save_folders([f for f in rows if f["id"] != fid])
+    shutil.rmtree(folder_db(fid).parent, ignore_errors=True)
+
+
+def clear_results(s) -> int:
+    """A new search in this folder replaces its results: the offers (their facts kept for the statistics, the last 24
+    hours' kept so the websites are not read again) and their letters go; the websites, CVs, settings and your marks stay."""
+    try:
+        from .market import archive_offers
+        archive_offers(s)
+    except Exception as e:  # pragma: no cover - statistics never block a search
+        s.rollback()
+        LOG.warning("market history not updated: %s", e)
+    keep_recent_offers(s)
+    n = s.query(Job).delete()
+    s.query(CoverLetter).delete()
+    s.commit()
+    return n
 
 
 # --------------------------------------------------------------------------- API key file (local, chmod 600)

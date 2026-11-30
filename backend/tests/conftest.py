@@ -15,10 +15,18 @@ def client(monkeypatch, tmp_path):
     from jobfinder import store
     monkeypatch.setattr(store, "SECRETS_FILE", tmp_path / "api_keys.txt")  # no real key read or written
     from backend.app.main import app
-    with TestClient(app) as c:  # the app's start: a fresh session
+
+    def clean():  # an empty first folder, no other folder, no setting saved
+        store.open_folder("main")
+        for f in store.folders():
+            if f["id"] != "main":
+                store.delete_folder(f["id"])
+        store.wipe_session_data()
+        with store.GlobalSession() as s:
+            s.query(store.OfferMark).delete()
+            s.query(store.Setting).delete()
+            s.commit()
+    clean()
+    with TestClient(app) as c:  # the app's start: the folder used last, with its results
         yield c
-    store.wipe_session_data()
-    with store.SessionLocal() as s:
-        s.query(store.OfferMark).delete()
-        s.query(store.Setting).delete()
-        s.commit()
+    clean()

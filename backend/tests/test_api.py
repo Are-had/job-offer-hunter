@@ -132,3 +132,63 @@ def test_the_built_pages_are_served_with_the_fonts_and_logo(client):
         assert client.get(js).headers["content-type"].startswith("text/javascript")
         assert client.get(css).headers["content-type"].startswith("text/css")
         assert client.get("/../api_keys.txt").status_code in (200, 404) and "API_KEY" not in client.get("/../api_keys.txt").text
+
+
+def test_each_search_folder_keeps_its_own_websites_profile_results_and_marks(client):
+    """The user's request (30 Nov 2026): 'my job search', 'a student job with another CV', 'a friend's internship': each
+    search goes to its own folder, never mixed with the others. The AI settings are shared."""
+    client.post("/api/sources/urls", json={"text": "https://careers.example.com/jobs"})
+    client.put("/api/settings/profile", json={"search_mode": "keywords", "my_keywords": ["data scientist"]})
+    client.put("/api/settings/config", json={"date_preset": "Last 7 days"})
+    _job("m1"), client.post("/api/offers/m1/mark", json={"state": "applied"})
+    first = client.get("/api/folders").json()
+    assert first["active"] == "main" and first["folders"][0]["relevant"] == 1
+
+    # a new folder: the websites and profile copied, nothing else
+    r = client.post("/api/folders", json={"name": "Student job", "copy_settings": True, "copy_websites": True}).json()
+    sid = next(f["id"] for f in r["folders"] if f["name"] == "Student job")
+    assert r["active"] == sid
+    summary = client.get("/api/summary").json()
+    assert {k: summary[k] for k in ("sites", "relevant", "applied", "folder")} == {
+        "sites": 1, "relevant": 0, "applied": 0, "folder": "Student job"}
+    assert client.get("/api/offers").json() == [] and client.get("/api/marks").json() == []
+    s = client.get("/api/settings").json()
+    assert s["profile"]["my_keywords"] == ["data scientist"] and s["config"]["date_preset"] == "Last 7 days"
+    client.put("/api/settings/profile", json={"my_keywords": ["serveur", "vendeur"]})
+    _job("s1", title="Vendeur")
+
+    # back to the first folder: its own keywords, offers and marks, untouched
+    client.post("/api/folders/main/open")
+    assert client.get("/api/settings").json()["profile"]["my_keywords"] == ["data scientist"]
+    assert [o["uid"] for o in client.get("/api/offers").json()] == ["m1"]
+    assert [m["uid"] for m in client.get("/api/marks").json()] == ["m1"]
+    # the shared settings are the same in every folder
+    client.put("/api/settings/config", json={"date_preset": "Last 3 days"})
+    client.post(f"/api/folders/{sid}/open")
+    assert client.get("/api/settings").json()["config"]["date_preset"] == "Last 3 days"
+    assert [o["uid"] for o in client.get("/api/offers").json()] == ["s1"]
+
+    # an empty folder: no websites, the default profile
+    r = client.post("/api/folders", json={"name": "Internship of Ziyad", "copy_settings": False, "copy_websites": False}).json()
+    assert client.get("/api/summary").json()["sites"] == 0
+    assert client.get("/api/settings").json()["profile"]["search_mode"] == "cv"
+    assert client.post("/api/folders", json={"name": "internship of ziyad"}).status_code == 400  # the same name
+
+    # renamed, then deleted: the first folder stays and opens again
+    zid = r["active"]
+    assert client.put(f"/api/folders/{zid}", json={"name": "Stage Ziyad"}).status_code == 200
+    r = client.delete(f"/api/folders/{zid}").json()
+    assert r["active"] == "main" and [f["name"] for f in r["folders"]] == ["My search", "Student job"]
+    assert client.delete("/api/folders/main").status_code == 400
+    client.delete(f"/api/folders/{sid}")
+
+
+def test_a_new_search_replaces_the_folders_results_but_keeps_your_marks(client):
+    from jobfinder import store
+    _job("r1"), _job("r2")
+    client.post("/api/offers/r1/mark", json={"state": "applied", "note": "sent"})
+    with store.SessionLocal() as s:
+        assert store.clear_results(s) == 2
+    assert client.get("/api/offers").json() == []
+    assert client.get("/api/marks").json()[0]["note"] == "sent"
+    assert client.get("/api/summary").json()["sites"] == 1  # the websites stay

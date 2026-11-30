@@ -12,6 +12,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from .core import ROOT, launch
+from .routes_folders import router as folders_router
 from .routes_offers import router as offers_router
 from .routes_search import router as search_router
 from .routes_settings import router as settings_router
@@ -26,13 +27,13 @@ for _type, _ext in (("text/javascript", ".js"), ("text/css", ".css"), ("image/sv
 
 @asynccontextmanager
 async def lifespan(_app):
-    launch()  # a fresh session, unless the last search waits to be resumed
+    launch()  # the search folder used last, with its results
     yield
 
 
 app = FastAPI(title="Job Offer Hunter", version="1.0", lifespan=lifespan,
               description="Career websites read every day; every offer dated, placed and ranked against your CV or keywords.")
-for r in (search_router, offers_router, settings_router):
+for r in (folders_router, search_router, offers_router, settings_router):
     app.include_router(r)
 app.mount("/fonts", StaticFiles(directory=ROOT / "static" / "fonts"), name="fonts")  # PP Telegraf, the app's typeface
 app.mount("/brand", StaticFiles(directory=ROOT / "assets"), name="brand")  # logo and icon
