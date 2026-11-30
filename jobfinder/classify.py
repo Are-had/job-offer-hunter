@@ -406,6 +406,78 @@ def fr_place(text) -> str:
     return ""
 
 
+_REGIONS_FILE = Path(__file__).with_name("data") / "fr_regions.txt"
+
+
+@lru_cache(maxsize=1)
+def _region_data():
+    """(regions {code: name}, departments {code: (name, region)}, places {key: region}, other names {key: region} and one
+    pattern finding them) from data/fr_regions.txt."""
+    regions, depts, places, other = {}, {}, {}, {}
+    try:
+        with _REGIONS_FILE.open(encoding="utf-8") as fh:
+            for line in fh:
+                f = line.rstrip("\n").split("|")
+                if f[0] == "R":
+                    regions[f[1]] = f[2]
+                    places.setdefault(_place_key(f[2]), f[1])
+                elif f[0] == "D":
+                    depts[f[1]] = (f[2], f[3])
+                    places.setdefault(_place_key(f[2]), f[3])
+                elif f[0] == "C":
+                    places.setdefault(_place_key(f[1]), f[3])
+                elif f[0] == "A":
+                    other[_place_key(f[1])] = f[2]
+    except OSError:  # the list is missing: no region is known, the filter keeps every offer
+        pass
+    alts = "|".join(re.escape(k) for k in sorted(other, key=len, reverse=True)) or "(?!)"
+    return regions, depts, places, other, re.compile(rf"(?<![a-z0-9])(?:{alts})(?![a-z0-9])")
+
+
+def fr_regions() -> dict:
+    """{code: name} of the French regions ('11': 'Île-de-France')."""
+    return dict(_region_data()[0])
+
+
+_DEPT_RX = re.compile(r"\((\d{2}|2[ab]|97\d)\)|\bfr-(\d{2}|2[ab])-|(?<!\d)((?:0[1-9]|[1-8]\d|9[0-5]|97)\d{3})(?!\d)")
+
+
+@lru_cache(maxsize=8192)
+def regions_of(location) -> frozenset:
+    """The codes of the French regions a location names: 'Palaiseau (91)', 'FR-33-Merignac', 'Île-de-France', 'Lyon &
+    Paris', '91120', 'Sophia Antipolis'. Empty when it names no French place ('France', 'Remote', a foreign city)."""
+    regions, depts, places, other, other_rx = _region_data()
+    t, out = norm(location or ""), set()
+    for m in _DEPT_RX.finditer(t):  # a department number in brackets or a code, a postal code
+        code = (m[1] or m[2] or (m[3][:3] if m[3].startswith("97") else m[3][:2])).upper()
+        if code in ("20", "2A", "2B"):
+            out.add("94")  # Corse
+        elif code in depts:
+            out.add(depts[code][1])
+    for part in re.split(r"[;|/&,()]|\s[-–]\s|\s(?:et|and|ou|or)\s", t):
+        key = _place_key(part)
+        if not key:
+            continue
+        out.update(other[m[0]] for m in other_rx.finditer(key))
+        name = fr_place(part)
+        if name and _place_key(name) in places:
+            out.add(places[_place_key(name)])
+    return frozenset(out)
+
+
+def outside_regions(location, wanted, remote_status="") -> str:
+    """Why an offer is outside the regions the user wants ('' when it is in one of them, when no region is chosen, when it
+    is fully remote, or when its place names no region: 'France', a multi-site offer)."""
+    if not wanted or remote_status == "remote":
+        return ""
+    found = regions_of(location or "")
+    if not found or found & set(wanted):
+        return ""
+    names = fr_regions()
+    return (f"{location} is in {', '.join(sorted(names.get(r, r) for r in found))}, not in "
+            f"{', '.join(names.get(r, r) for r in wanted)}")
+
+
 def _part_country(p: str):
     if _FR_MARK_RX.search(p):
         return "FR"
@@ -655,12 +727,15 @@ _APPRENTICE = re.compile(r"\b(apprentices?|apprentis?|apprentie|apprenties|appre
                          r"work study|contrat de professionnalisation|contrat pro|duale?s? studium)\b")
 _INTERN = [re.compile(p) for p in (
     r"\b(interns?|internships?|stagiaires?|stages?|trainees?|traineeship|praktikum|praktikant\w*|tirocinio)\b",
-    r"\b(co ?op|working students?|werkstudent\w*|students?|etudiants?|etudiante|pfe|graduate program|fin d'etudes|"
-    r"master thesis|master project|projet de master|m2 project|stage m2)\b")]
+    r"\b(co ?op|pfe|graduate program|fin d'etudes|master thesis|master project|projet de master|m2 project|stage m2|"
+    r"master students?|etudiants? en master)\b")]
+# a job held next to one's studies ('Hôte de caisse étudiant', 'Job étudiant', 'Working student'): its own kind of offer,
+# not an internship (30 Nov 2026: a student-job search lost its cashier offers as 'internships not wanted')
+_STUDENT = re.compile(r"\b(jobs? etudiants?|working students?|werkstudent\w*|students?|etudiants?|etudiante)\b")
 # the kinds of offer the user picks one by one (Search page)
 OFFER_TYPES = {"cdi": "CDI", "cdd": "CDD", "phd": "PhD (doctorat / thèse)", "postdoc": "Post-doc",
                "internship": "Internships (stage)", "apprenticeship": "Apprenticeships (alternance)",
-               "other": "Other jobs (freelance, interim, VIE)"}
+               "student": "Student jobs (job étudiant)", "other": "Other jobs (freelance, interim, VIE)"}
 # the broad kinds the title rules and the AI tell (saved by older versions in profiles too): each one covers several types
 KIND_GROUPS = {"job": ("cdi", "cdd", "other"), "phd_postdoc": ("phd", "postdoc")}
 KIND_LABEL = {**OFFER_TYPES, "job": "Jobs (CDI / CDD)", "phd_postdoc": "PhD / post-doc"}
@@ -684,7 +759,7 @@ def contract_type(kind, *texts) -> str:
     """The exact type of an offer (a key of OFFER_TYPES) from its broad kind (job | internship | apprenticeship |
     phd_postdoc | unknown | '') and the words that state it (title, employment type, a quote of the text). '' when the
     words do not tell it: a job that says neither CDI nor CDD."""
-    if kind in ("internship", "apprenticeship"):
+    if kind in ("internship", "apprenticeship", "student"):
         return kind
     t = _clean(" ".join(str(x) for x in texts if x))
     if kind == "phd_postdoc":
@@ -771,7 +846,7 @@ class TitleInfo:
     subject: str = ""         # research subject stated in the title (after 'Thèse :' / 'Ingénieur – ...')
     topics: list = field(default_factory=list)
     contract: str = ""        # cdi | cdd | freelance | internship | alternance | phd | postdoc | vie | ''
-    training: str = ""        # internship | apprenticeship | phd_postdoc | '' (= a regular job, or not stated)
+    training: str = ""        # internship | apprenticeship | phd_postdoc | student | '' (= a regular job, or not stated)
     verdict: str = "maybe"    # pass | maybe | reject
     reason: str = ""
 
@@ -803,6 +878,8 @@ def _training(t, employment_type):
         return "internship", f"employment type '{employment_type}'"
     if re.search(r"\b(doctor\w*|phd|post ?doc\w*)\b", et):
         return "phd_postdoc", f"employment type '{employment_type}'"
+    if re.search(r"\b(etudiant\w*|students?|werkstudent\w*)\b", et):
+        return "student", f"employment type '{employment_type}'"
     for p in _PHD:
         m = p.search(t)
         if m:
@@ -816,6 +893,9 @@ def _training(t, employment_type):
         m = p.search(t)
         if m:
             return "internship", f"'{m.group(0)}'"
+    m = _STUDENT.search(t)
+    if m:
+        return "student", f"'{m.group(0)}'"
     return "", ""
 
 

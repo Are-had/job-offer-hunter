@@ -94,7 +94,7 @@ LABELS = {"job": "Job (CDI / CDD)", "internship": "Internship", "apprenticeship"
           "phd": "PhD", "master": "Master", "engineer": "Engineering degree", "bachelor": "Bachelor", "none": "None stated",
           "intern": "Intern", "junior": "Junior", "mid": "Mid-level", "senior": "Senior", "lead": "Lead / principal",
           "onsite": "On site", "hybrid": "Hybrid", "remote": "Remote", "unknown": "Not stated", "cdi": "CDI", "cdd": "CDD",
-          "postdoc": "Post-doc", "other": "Other job"}
+          "postdoc": "Post-doc", "other": "Other job", "student": "Student job"}
 
 
 @router.get("/stats")

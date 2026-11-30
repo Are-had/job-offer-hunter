@@ -16,6 +16,7 @@ from urllib.parse import parse_qsl, urlparse
 
 from .adapters import ScanState, date_order, distrust_shared_dates, make_gate
 from .classify import (analyze_title, classify_location, clean_location, clean_title, france_among_places, is_boilerplate_title,
+                       outside_regions,
                        location_from_text,
                        looks_like_date, offer_kinds_heading)
 from .config import HW_KEYWORDS_URL, LOG, run_config, utcnow
@@ -197,6 +198,11 @@ def apply_filters(s, cfg, profile, now=None, source_ids=None, merge=True):
             continue
         if not loc["location_verified"]:
             flags.append("location_unverified")
+        far = outside_regions(job.location_original or loc["city"], profile.get("regions"), loc["remote_status"])
+        if far:  # in France, but not in the regions of this search ('Toulouse' for an Île-de-France search)
+            job.status, job.reason = "excluded", "location: " + far
+            st["loc_x"] += 1
+            continue
         if is_boilerplate_title(job.title) or offer_kinds_heading(job.title):
             # 'Postdoc, PhD or Master 2', '<<INTERNAL JOB DESCRIPTION>>': a page about offers or a template, not an offer
             job.status, job.reason = "excluded", f"title: '{job.title[:60]}' names no offer (a page about offers or a template)"

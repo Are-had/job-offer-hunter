@@ -15,7 +15,7 @@ from typing import Literal, get_args
 
 from pydantic import BaseModel, Field, model_validator
 
-from .classify import KIND_LABEL, OFFER_TYPES, analyze_title, contract_type, type_wanted, wanted_types
+from .classify import KIND_LABEL, OFFER_TYPES, analyze_title, contract_type, outside_regions, type_wanted, wanted_types
 from .config import run_config, utcnow
 from .cv import _ws, match_job
 from .dates import NO_DATE, date_candidates, date_decision, describe_candidates, parse_date, refine_job_date, text_publication_date
@@ -233,6 +233,11 @@ def analyze_job(s, job: Job, profile, cfg, keys=None, second=False):
         job.france_eligible, job.location_verified, job.country_code = True, True, "FR"
         job.location_evidence = "AI (quoted from page): " + res.location_evidence
         job.location_original = job.location_original or res.location_text
+        # the place the AI read in the text: in the regions of this search? (the place the website gave was checked when
+        # the offer was stored)
+        far = outside_regions(res.location_text, profile.get("regions"), job.remote_status or "")
+        if far:
+            return _exclude(s, job, res, "location: " + far)
     elif proven(res.location_evidence) and res.france_eligible is False:
         return _exclude(s, job, res, "location: not in France - " + res.location_evidence)
     else:

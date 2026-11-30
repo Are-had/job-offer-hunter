@@ -8,6 +8,7 @@ import re
 import sys
 import threading
 from datetime import datetime
+from functools import lru_cache
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]  # the repository: jobfinder/, frontend/, api_keys.txt, assets/, static/
@@ -16,7 +17,8 @@ if str(ROOT) not in sys.path:
 
 from jobfinder import llm, market  # noqa: E402
 from jobfinder.analysis import analyze_pipeline  # noqa: E402
-from jobfinder.classify import KIND_GROUPS, KIND_LABEL, OFFER_TYPES, contract_type, wanted_types  # noqa: E402
+from jobfinder.classify import (KIND_GROUPS, KIND_LABEL, OFFER_TYPES, contract_type, fr_regions, regions_of,  # noqa: E402
+                                wanted_types)
 from jobfinder.config import (APPLICANT_DEFAULT, CONFIG_DEFAULT, PRESET_DAYS, PROFILE_DEFAULT,  # noqa: E402
                               run_profile, upgrade_config, upgrade_profile)
 from jobfinder.scan import Progress, run_scan  # noqa: E402
@@ -32,7 +34,8 @@ SEARCH_MODES = {"cv": "Search by my CV", "keywords": "Search by keywords"}
 STATUS_LABEL = {"relevant": "Relevant", "review": "To check", "candidate": "Not analysed", "new": "Not analysed",
                 "excluded": "Excluded", "dismissed": "Removed", "out_of_range": "Out of the date range"}
 TYPE_LABEL = {"cdi": "CDI", "cdd": "CDD", "phd": "PhD", "postdoc": "Post-doc", "internship": "Internship",
-              "apprenticeship": "Apprenticeship", "other": "Other job", "job": "Job (CDI / CDD not stated)",
+              "apprenticeship": "Apprenticeship", "student": "Student job", "other": "Other job",
+              "job": "Job (CDI / CDD not stated)",
               "phd_postdoc": "PhD / post-doc"}
 READ_OUTCOME = {"offers_found": "offers found", "nothing_in_range": "read: nothing in the date range",
                 "no_offers_detected": "no offers detected", "partial": "possibly incomplete",
@@ -122,10 +125,22 @@ class Scanner:
 SCANNER = Scanner()
 
 
+def warm_regions():
+    """The region of every place of the open folder's offers, worked out once in the background: the Results page does
+    not wait for it (about 3 s for a thousand places)."""
+    try:
+        with SessionLocal() as s:
+            for (loc,) in s.query(Job.location_original).distinct():
+                region_names(loc)
+    except Exception:  # pragma: no cover - only a head start: the page works it out itself otherwise
+        pass
+
+
 def launch():
     """At start: the search folder used last is opened again, with its results (each folder keeps its results until a
     new search in it replaces them; a search that did not finish waits to be resumed)."""
     open_folder(active_folder())
+    threading.Thread(target=warm_regions, daemon=True, name="regions").start()
     with SessionLocal() as s:
         market.run_if_due(s)  # the statistics, every 15 days
 
@@ -170,11 +185,19 @@ def offer_row(j: Job, mark=None) -> dict:
     return dict(uid=j.uid, title=j.title, company=j.employer or "", location=j.location_original or "",
                 published=f"{j.pub_date:%Y-%m-%d}" if j.pub_date else "",
                 online_since=online_for((j.extra or {}).get("first_seen")),
-                type=TYPE_LABEL.get(offer_type(j), "not stated"),
+                type=TYPE_LABEL.get(offer_type(j), "not stated"), region=region_names(j.location_original or j.city),
                 topics=", ".join(r.get("research_topics") or ti.get("topics", [])),
                 relevance=j.relevance_score, match=j.match_score, link=link, status=j.status,
                 applied=bool(mark and mark.state == "applied"), comment=(mark.note or "") if mark else "",
-                not_checked=(j.reason or "").endswith("not checked by AI"))
+                not_checked=(j.reason or "").endswith("not checked by AI"),
+                why=(j.reason or "")[:200] if j.status == "excluded" else "")  # why it was set aside
+
+
+@lru_cache(maxsize=16384)
+def region_names(location) -> str:
+    """'Palaiseau (91)' -> 'Île-de-France'; '' when the place names no French region ('France', remote, abroad)."""
+    names = fr_regions()
+    return ", ".join(sorted(names[r] for r in regions_of(location or "") if r in names))
 
 
 def meta() -> dict:
@@ -183,7 +206,7 @@ def meta() -> dict:
     return {"offer_types": OFFER_TYPES, "job_types": list(KIND_GROUPS["job"]), "presets": PRESETS,
             "search_modes": SEARCH_MODES, "providers": list(cfg["providers"]), "provider_labels": PROVIDER_LABEL,
             "paid_providers": sorted(llm.PAID), "type_labels": TYPE_LABEL, "kind_labels": KIND_LABEL,
-            "status_labels": STATUS_LABEL}
+            "status_labels": STATUS_LABEL, "regions": fr_regions()}
 
 
 def wanted(prof: dict) -> list[str]:

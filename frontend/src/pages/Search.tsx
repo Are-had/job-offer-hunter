@@ -272,6 +272,7 @@ function Analysis({ running }: { running: boolean }) {
       <Pills label="I am looking for" options={Object.keys(meta.offer_types)} value={types} format={(o) => meta.offer_types[o]}
         onChange={(v) => save("profile", { offer_types: v.length ? v : types })} />
       <p className="muted small">Pick each type you want. An offer that does not state its contract is kept: its type shows as 'not stated'.</p>
+      <Where regions={meta.regions} value={p.regions ?? []} onChange={(v) => save("profile", { regions: v })} />
       <div style={{ marginTop: 14 }}>
         <Seg label="Published within" options={meta.presets} value={preset} onChange={(v) => save("config", { date_preset: v })} />
       </div>
@@ -321,6 +322,25 @@ function Analysis({ running }: { running: boolean }) {
       </div>
       <Monitor />
     </section>
+  );
+}
+
+/** Where the offers must be: all of France, or some regions (this search folder's choice). */
+function Where({ regions, value, onChange }: { regions: Record<string, string>; value: string[]; onChange: (v: string[]) => void }) {
+  // Île-de-France first, then the other regions of mainland France, then overseas
+  const codes = Object.keys(regions).sort((a, b) =>
+    (a === "11" ? -1 : b === "11" ? 1 : 0) || (a < "10" ? 1 : 0) - (b < "10" ? 1 : 0) || regions[a].localeCompare(regions[b], "fr"));
+  const shown = value.length ? value : ["all"];
+  return (
+    <div style={{ marginTop: 14 }}>
+      <Pills label="Where" options={["all", ...codes]} value={shown} format={(o) => (o === "all" ? "All of France" : regions[o])}
+        onChange={(v) => {
+          const added = v.find((x) => !shown.includes(x));
+          onChange(added === "all" ? [] : v.filter((x) => x !== "all"));
+        }} />
+      <p className="muted small">An offer in another region is set aside ('Toulouse' for an Île-de-France search). Fully remote
+        offers open to France, and offers whose place names no region ('France', several sites), are kept.</p>
+    </div>
   );
 }
 

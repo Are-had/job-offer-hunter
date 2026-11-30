@@ -201,3 +201,59 @@ def test_search_by_keywords_uses_the_keywords_alone():
     assert analyze_title("Comptable fournisseurs H/F", "", kw).verdict == "pass"  # excluded by the research profile, wanted here
     assert analyze_title("Business Developer IA", "", kw).verdict == "pass"
     assert analyze_title("Data Scientist", "", kw).verdict == "reject"  # none of the keywords
+
+
+def test_the_region_of_a_place_for_the_location_filter():
+    """The user's request (30 Nov 2026): search in Île-de-France only, or in all of France."""
+    from jobfinder.classify import fr_regions, outside_regions, regions_of
+    idf = {"11"}
+    for loc in ("Palaiseau (91)", "91120 Palaiseau", "GIF SUR YVETTE", "Île-de-France", "Paris, France", "Saint-Denis",
+                "Plateau de Saclay", "Paris La Défense", "Rueil-Malmaison (92)", "Montigny-le-Bretonneux"):
+        assert regions_of(loc) == idf, loc
+    assert regions_of("FR-33-Merignac") == {"75"} and regions_of("Sophia Antipolis") == {"93"}
+    assert regions_of("Lyon & Paris") == {"84", "11"} and regions_of("Ajaccio") == {"94"}
+    assert regions_of("Saint-Paul-lez-Durance") == regions_of("Cadarache") == {"93"}
+    for loc in ("France", "Remote - France", "London, UK", "2 sites", ""):  # no French region named
+        assert regions_of(loc) == frozenset(), loc
+    assert fr_regions()["11"] == "Île-de-France" and len(fr_regions()) == 18
+    assert outside_regions("Toulouse", ["11"]) == "Toulouse is in Occitanie, not in Île-de-France"
+    assert outside_regions("Massy", ["11"]) == "" and outside_regions("Toulouse", []) == ""  # [] = all of France
+    assert outside_regions("France", ["11"]) == ""  # no region named: kept
+    assert outside_regions("Lyon", ["11"], "remote") == ""  # fully remote, open to France: kept
+    assert outside_regions("Lyon & Paris", ["11"]) == ""  # one of its places is in the region
+
+
+def test_a_search_in_one_region_sets_the_others_aside():
+    from datetime import datetime
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from jobfinder import store
+    from jobfinder.config import CONFIG_DEFAULT, PROFILE_DEFAULT, run_config
+    from jobfinder.scan import apply_filters
+    engine = create_engine("sqlite://")
+    store.Base.metadata.create_all(engine)
+    with sessionmaker(bind=engine)() as s:
+        src = store.Source(url="https://x.fr/", label="X")
+        s.add(src)
+        s.flush()
+        for uid, loc in (("a", "Palaiseau (91)"), ("b", "Toulouse"), ("c", "France")):
+            s.add(store.Job(uid=uid, source_id=src.id, title="Data Scientist", url=f"https://x.fr/{uid}", status="new",
+                            location_original=loc, pub_date=datetime.utcnow(), date_conf=0.95, date_source="json-ld"))
+        s.commit()
+        apply_filters(s, run_config({**CONFIG_DEFAULT, "date_preset": "Last 30 days"}), {**PROFILE_DEFAULT, "regions": ["11"]})
+        got = {j.uid: (j.status, j.reason) for j in s.query(store.Job)}
+    assert got["a"][0] == "candidate" and got["c"][0] in ("candidate", "review")
+    assert got["b"] == ("excluded", "location: Toulouse is in Occitanie, not in Île-de-France")
+
+
+def test_a_student_job_is_not_an_internship():
+    """30 Nov 2026: a student-job search lost 'Hôte de Caisse Etudiant Vacances de Noel' as 'internships not wanted'."""
+    from jobfinder.config import run_profile
+    student = run_profile({**P, "offer_types": ["student", "cdd"], "search_mode": "keywords",
+                           "my_keywords": ["hôte de caisse", "employé polyvalent"]})
+    for t in ("Hôte de Caisse Etudiant Vacances de Noel", "Job étudiant - Employé polyvalent"):
+        i = analyze_title(t, "", student)
+        assert (i.verdict, i.training) == ("pass", "student"), (t, i)
+    assert analyze_title("Hôte de caisse", "", student, "Job étudiant").training == "student"  # the website's own tag
+    assert analyze_title("Stage - Hôte de caisse", "", student).verdict == "reject"  # an internship stays one
+    assert analyze_title("Hôte de Caisse Etudiant", "", {**student, "offer_types": ["cdi"]}).verdict == "reject"

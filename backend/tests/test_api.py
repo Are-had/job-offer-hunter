@@ -21,7 +21,7 @@ def test_every_page_of_the_api_answers(client):
                  "/api/accounts"):
         assert client.get(path).status_code == 200, path
     meta = client.get("/api/meta").json()
-    assert list(meta["offer_types"]) == ["cdi", "cdd", "phd", "postdoc", "internship", "apprenticeship", "other"]
+    assert list(meta["offer_types"]) == ["cdi", "cdd", "phd", "postdoc", "internship", "apprenticeship", "student", "other"]
 
 
 def test_websites_are_loaded_from_pasted_addresses_and_files(client):
@@ -192,3 +192,12 @@ def test_a_new_search_replaces_the_folders_results_but_keeps_your_marks(client):
     assert client.get("/api/offers").json() == []
     assert client.get("/api/marks").json()[0]["note"] == "sent"
     assert client.get("/api/summary").json()["sites"] == 1  # the websites stay
+
+
+def test_each_offer_says_its_region_and_the_regions_are_listed(client):
+    assert client.get("/api/meta").json()["regions"]["11"] == "Île-de-France"
+    _job("g1", location_original="Gif-sur-Yvette (91)"), _job("g2", location_original="France")
+    regions = {o["uid"]: o["region"] for o in client.get("/api/offers").json()}
+    assert regions == {"g1": "Île-de-France", "g2": ""}
+    s = client.put("/api/settings/profile", json={"regions": ["11", "84"]}).json()
+    assert s["profile"]["regions"] == ["11", "84"]

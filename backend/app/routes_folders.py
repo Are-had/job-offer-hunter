@@ -2,11 +2,13 @@
 websites, CVs, profile, results and marks; the AI model, keys and quotas are shared."""
 from __future__ import annotations
 
+import threading
+
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import sessionmaker
 
-from .core import SCANNER
+from .core import SCANNER, warm_regions
 from jobfinder.store import (CVDocument, Job, OfferMark, Source, active_folder, create_folder, delete_folder,
                              folder_engine, folders, open_folder, rename_folder)
 
@@ -64,6 +66,7 @@ def open_(fid: str):
     except KeyError as e:
         raise HTTPException(404, str(e)) from e
     SCANNER.prog.reset()  # the progress shown is the folder's last search, not another folder's
+    threading.Thread(target=warm_regions, daemon=True, name="regions").start()
     return list_folders()
 
 

@@ -12,6 +12,9 @@ const VIEWS: Record<string, (o: Offer) => boolean> = {
   Applied: (o) => o.applied, All: () => true,
 };
 type SortKey = "match" | "relevance" | "published" | "title" | "company";
+const NO_REGION = "No region stated";
+/** The regions of an offer ('Île-de-France, Occitanie'), or 'No region stated' ('France', remote, several sites). */
+const regionsOf = (o: Offer) => (o.region ? o.region.split(", ") : [NO_REGION]);
 
 export default function ResultsPage() {
   const { scan, meta } = useShared();
@@ -19,6 +22,7 @@ export default function ResultsPage() {
   const [view, setView] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const [kinds, setKinds] = useState<string[]>([]);
+  const [places, setPlaces] = useState<string[]>([]);
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "match", desc: true });
   const [sel, setSel] = useState<string | null>(null);
   const [autofill, setAutofill] = useState<string | null>(null);
@@ -28,7 +32,8 @@ export default function ResultsPage() {
   useEffect(() => { load(); }, [load, scan?.progress.finished]);
 
   const counts = useMemo(() => Object.fromEntries(Object.entries(VIEWS).map(([k, f]) => [k, (offers ?? []).filter(f).length])), [offers]);
-  const current = view ?? (["Relevant", "To check", "Not analysed"].find((k) => counts[k]) || "All");
+  // the first view with offers kept; never 'All' by itself: it shows the offers set aside too, region by region
+  const current = view ?? (["Relevant", "To check", "Not analysed"].find((k) => counts[k]) || "Relevant");
   const present = useMemo(() => {
     const order = meta ? [...Object.values(meta.type_labels), "not stated"] : [];
     const rank = (x: string) => (order.indexOf(x) < 0 ? 99 : order.indexOf(x));
@@ -38,6 +43,7 @@ export default function ResultsPage() {
   const rows = useMemo(() => {
     let v = (offers ?? []).filter(VIEWS[current]);
     if (kinds.length) v = v.filter((o) => kinds.includes(o.type));
+    if (places.length) v = v.filter((o) => regionsOf(o).some((r) => places.includes(r)));
     if (q.trim()) {
       const w = q.trim().toLowerCase();
       v = v.filter((o) => `${o.title} ${o.company} ${o.topics} ${o.type} ${o.comment}`.toLowerCase().includes(w));
@@ -52,10 +58,13 @@ export default function ResultsPage() {
       if (!r && sort.key === "match") r = (a.relevance ?? -1) - (b.relevance ?? -1) || a.published.localeCompare(b.published);
       return sort.desc ? -r : r;
     });
-  }, [offers, current, kinds, q, sort]);
+  }, [offers, current, kinds, places, q, sort]);
+  // the regions of the offers of this view only (the excluded ones are in the 'Excluded' view)
+  const regionList = useMemo(() => [...new Set((offers ?? []).filter(VIEWS[current]).flatMap(regionsOf))]
+    .sort((a, b) => (a === NO_REGION ? 1 : b === NO_REGION ? -1 : a.localeCompare(b, "fr"))), [offers, current]);
 
   const exportCsv = () => {
-    const cols: (keyof Offer)[] = ["applied", "title", "company", "location", "published", "online_since", "type", "topics", "relevance", "match", "link", "comment"];
+    const cols: (keyof Offer)[] = ["applied", "title", "company", "location", "region", "published", "online_since", "type", "topics", "relevance", "match", "link", "comment"];
     const esc = (x: unknown) => `"${String(x ?? "").replace(/"/g, '""')}"`;
     const csv = [cols.join(","), ...rows.map((o) => cols.map((k) => esc(o[k])).join(","))].join("\n");
     const a = document.createElement("a");
@@ -90,6 +99,9 @@ export default function ResultsPage() {
             <label className="field" style={{ width: 320 }}>Filter
               <input type="text" value={q} onChange={(e) => setQ(e.target.value)} placeholder="title, company, topic, comment…" /></label>
           </div>
+          {regionList.length > 1 && <div style={{ margin: "12px 0" }}>
+            <Pills label="Region" options={regionList} value={places} onChange={setPlaces}
+              format={(x) => `${x} (${(offers ?? []).filter(VIEWS[current]).filter((o) => regionsOf(o).includes(x)).length})`} /></div>}
           {present.length > 1 && <div style={{ margin: "12px 0" }}>
             <Pills label="Contract" options={present} value={kinds} onChange={setKinds}
               format={(x) => `${x} (${(offers ?? []).filter(VIEWS[current]).filter((o) => o.type === x).length})`} /></div>}
@@ -97,7 +109,7 @@ export default function ResultsPage() {
             <table>
               <thead><tr>
                 <th title="You applied">applied</th>{head("title", "title")}{head("company", "company")}<th>location</th>
-                {head("published", "published")}<th>online since</th><th>contract</th><th>topics</th>
+                <th>region</th>{head("published", "published")}<th>online since</th><th>contract</th><th>topics</th>
                 {head("relevance", "relevance")}{head("match", "CV match")}<th>offer link</th><th>apply</th><th>my comment</th>
               </tr></thead>
               <tbody>
@@ -105,8 +117,9 @@ export default function ResultsPage() {
                   <tr key={o.uid} className={`clickable${sel === o.uid ? " sel" : ""}`} onClick={() => setSel(o.uid)}
                     tabIndex={0} onKeyDown={(e) => e.key === "Enter" && setSel(o.uid)} aria-selected={sel === o.uid}>
                     <td>{o.applied ? "✓" : ""}</td>
-                    <td className="title">{o.title}{o.not_checked && <div className="faint small">not checked by AI</div>}</td>
-                    <td>{o.company}</td><td className="muted">{o.location}</td>
+                    <td className="title">{o.title}{o.not_checked && <div className="faint small">not checked by AI</div>}
+                      {o.why && <div className="faint small">set aside: {o.why}</div>}</td>
+                    <td>{o.company}</td><td className="muted">{o.location}</td><td className="small">{o.region}</td>
                     <td className="muted">{o.published || "not stated"}</td><td className="muted small">{o.online_since}</td>
                     <td>{o.type}</td><td className="muted small">{o.topics}</td>
                     <td><Score value={o.relevance} /></td><td><Score value={o.match} /></td>
@@ -115,6 +128,15 @@ export default function ResultsPage() {
                     <td className="muted small">{o.comment}</td>
                   </tr>
                 ))}
+                {rows.length === 0 && (
+                  <tr><td colSpan={14} className="muted" style={{ padding: 24, textAlign: "center" }}>
+                    No offer in “{current}”{kinds.length || places.length || q ? " with these filters" : ""}.
+                    {current !== "Excluded" && counts["Excluded"] > 0 &&
+                      <> {counts["Excluded"]} offers were set aside (another region, a word excluded, not one of your
+                        keywords…): <button className="btn small" onClick={() => setView("Excluded")}>see them and why</button></>}
+                    {running && " The search is still running: more offers arrive."}
+                  </td></tr>
+                )}
               </tbody>
             </table>
           </div>
