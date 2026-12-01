@@ -271,3 +271,39 @@ def test_full_or_part_time_as_the_offer_states_it():
     assert work_time("", "Data Analyst", "Rejoignez notre équipe") == ""  # not stated
     assert outside_work_time("part", "FULL_TIME", "Data Scientist") == "full-time offer, you look for part-time"
     assert outside_work_time("part", "", "Data Analyst", "") == "" and outside_work_time("", "FULL_TIME", "x") == ""
+
+
+def test_the_words_and_companies_a_search_skips():
+    """1 Dec 2026: 'baby sitter', 'ménage' or a company: skipped at once, without being added to the list."""
+    from jobfinder.classify import skipped
+    p = {"skip_words": ["baby sitter", "ménage"], "skip_companies": ["Acadomia"]}
+    for title in ("Baby-sitter H/F à Paris", "Babysitter week-end", "Baby Sitters recherchés", "Agent de MÉNAGE"):
+        assert skipped(title, "X", p).startswith("word"), title
+    assert skipped("Déménageur", "Demeco", p) == ""  # a whole word only
+    assert skipped("Professeur particulier", "ACADOMIA Paris 15", p) == "company 'Acadomia'"
+    assert skipped("Hôte de caisse", "Carrefour", p) == "" and skipped("Baby sitter", "X", {}) == ""
+
+
+def test_a_skipped_offer_is_set_aside_when_the_website_is_read():
+    from datetime import datetime
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from jobfinder import store
+    from jobfinder.config import CONFIG_DEFAULT, PROFILE_DEFAULT, run_config
+    from jobfinder.scan import apply_filters
+    engine = create_engine("sqlite://")
+    store.Base.metadata.create_all(engine)
+    with sessionmaker(bind=engine)() as s:
+        src = store.Source(url="https://x.fr/", label="X")
+        s.add(src)
+        s.flush()
+        for uid, title, emp in (("a", "Baby-sitter du soir", "Yoopies"), ("b", "Data Scientist", "Acadomia"),
+                                ("c", "Data Scientist", "Thales")):
+            s.add(store.Job(uid=uid, source_id=src.id, title=title, employer=emp, url=f"https://x.fr/{uid}", status="new",
+                            location_original="Paris", pub_date=datetime.utcnow(), date_conf=0.95, date_source="json-ld"))
+        s.commit()
+        apply_filters(s, run_config(CONFIG_DEFAULT), {**PROFILE_DEFAULT, "skip_words": ["baby sitter"],
+                                                      "skip_companies": ["acadomia"]})
+        got = {j.uid: (j.status, j.reason) for j in s.query(store.Job)}
+    assert got["a"] == ("excluded", "skipped: word 'baby sitter' in the title")
+    assert got["b"] == ("excluded", "skipped: company 'acadomia'") and got["c"][0] == "candidate"

@@ -209,3 +209,36 @@ def test_each_offer_says_its_working_time(client):
     assert {o["uid"]: o["time"] for o in client.get("/api/offers").json()} == {"t1": "Part-time", "t2": "Full-time",
                                                                              "t3": "not stated"}
     assert client.put("/api/settings/profile", json={"work_time": "part"}).json()["profile"]["work_time"] == "part"
+
+
+def test_a_new_search_saves_keeps_or_replaces_the_last_results(client):
+    """1 Dec 2026: before a new search, the user chooses what becomes of the folder's last results."""
+    from backend.app import core
+    client.post("/api/sources/urls", json={"text": "https://careers.example.com/jobs"})
+    _job("p1"), client.post("/api/offers/p1/mark", json={"state": "applied", "note": "sent"})
+    assert client.get("/api/scan/previous").json() == {"offers": 1, "relevant": 1, "folder": "My search"}
+    started = []
+    real = core.SCANNER.start
+    core.SCANNER.start = lambda resume=None, keep_results=False: started.append(keep_results)  # no real search
+    try:
+        assert client.post("/api/scan/start", json={"previous": "maybe"}).status_code == 400
+        r = client.post("/api/scan/start", json={"previous": "save", "save_name": "My search — 1 Dec"}).json()
+        assert r == {"started": True, "saved_as": "My search — 1 Dec"} and started == [False]
+        copy = next(f for f in client.get("/api/folders").json()["folders"] if f["name"] == "My search — 1 Dec")
+        assert (copy["sites"], copy["relevant"], copy["applied"]) == (1, 1, 1)  # the copy has the results and marks
+        assert client.post("/api/scan/start", json={"previous": "keep"}).json()["saved_as"] is None and started[-1] is True
+        assert client.post("/api/scan/start", json={"previous": "save", "save_name": "My search — 1 Dec"}).status_code == 400
+    finally:
+        core.SCANNER.start = real
+
+
+def test_the_words_and_companies_to_skip_apply_to_the_current_results_too(client):
+    _job("k1", title="Baby-sitter"), _job("k2", title="Data Scientist"), _job("k3", title="Professeur")
+    from jobfinder import store
+    with store.SessionLocal() as s:
+        s.query(store.Job).filter_by(uid="k3").update({"employer": "Acadomia"})
+        s.commit()
+    client.put("/api/settings/profile", json={"skip_words": ["baby sitter"], "skip_companies": ["Acadomia"]})
+    assert client.post("/api/skip/apply").json() == {"set_aside": 2}
+    offers = {o["uid"]: (o["status"], o["why"]) for o in client.get("/api/offers").json()}
+    assert offers["k1"] == ("excluded", "skipped: word 'baby sitter' in the title") and offers["k2"][0] == "relevant"

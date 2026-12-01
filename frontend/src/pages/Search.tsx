@@ -157,6 +157,8 @@ function LookingFor({ running }: { running: boolean }) {
           </details>
         </>
       ) : cvBlock("Drop your PDF CV(s) here — compared with every relevant offer")}
+      <Skips words={p.skip_words ?? []} companies={p.skip_companies ?? []} disabled={running}
+        onSave={(patch) => save("profile", patch)} />
       {hosted.length > 0 ? (
         <Toggle checked={hosted.every((h) => (c.cv_consent_providers ?? []).includes(h))}
           onChange={(v) => save("config", { cv_consent_providers: v ? hosted : [] })}
@@ -168,6 +170,42 @@ function LookingFor({ running }: { running: boolean }) {
       ) : null}
       <Details applicant={settings.applicant} onSave={(patch) => save("applicant", patch)} />
     </section>
+  );
+}
+
+/** The words and companies this search skips at once ('baby sitter', 'ménage', a company): before any AI reading. */
+function Skips({ words, companies, disabled, onSave }: {
+  words: string[]; companies: string[]; disabled: boolean; onSave: (p: Record<string, string[]>) => void;
+}) {
+  const { run, busy } = useAction();
+  const [w, setW] = useState<string | null>(null);
+  const [c, setC] = useState<string | null>(null);
+  const apply = () => run(() => api.post<{ set_aside: number }>("/skip/apply"))
+    .then((r) => r && alertDone(r.set_aside));
+  const toast = useToast();
+  const alertDone = (n: number) => toast(n ? `${n} offers of the current results set aside` : "No current offer to set aside", "ok");
+  const box = (label: string, list: string[], text: string | null, setText: (t: string | null) => void, key: string, ph: string) => (
+    <label className="field grow">{label}
+      <textarea value={text ?? list.join("\n")} disabled={disabled} placeholder={ph} style={{ minHeight: 76 }}
+        onChange={(e) => { setText(e.target.value); onSave({ [key]: splitKeywords(e.target.value) }); }} onBlur={() => setText(null)} />
+      {list.length > 0 && <Chips items={list.map((x) => [x, "red"] as [string, string])} />}
+    </label>
+  );
+  return (
+    <details open={words.length + companies.length > 0}>
+      <summary>Offers to skip{words.length + companies.length
+        ? ` — ${words.length} word${words.length === 1 ? "" : "s"}, ${companies.length} compan${companies.length === 1 ? "y" : "ies"}`
+        : ""}</summary>
+      <p className="muted small">An offer whose title has one of these words, or whose company is one of these, is set aside at
+        once, before any AI reading. One per line, or separated by commas. Accents, case, plurals and hyphens do not matter
+        ('baby sitter' also skips 'Baby-sitter' and 'babysitters').</p>
+      <div className="row" style={{ alignItems: "flex-start" }}>
+        {box("Skip offers with these words", words, w, setW, "skip_words", "baby sitter\nménage\nmerchandiser")}
+        {box("Skip these companies", companies, c, setC, "skip_companies", "Company A\nCompany B")}
+      </div>
+      <button className="btn small" style={{ marginTop: 10 }} disabled={busy || disabled || !(words.length + companies.length)}
+        onClick={apply} title="The next searches apply them as they read the websites">Apply to the current results too</button>
+    </details>
   );
 }
 
@@ -250,6 +288,7 @@ function Details({ applicant: ap, onSave }: { applicant: Config; onSave: (p: Con
 function Analysis({ running }: { running: boolean }) {
   const { settings, meta, save, scan, refreshScan } = useShared();
   const { run, busy } = useAction();
+  const [asking, setAsking] = useState<{ offers: number; relevant: number; folder: string; path: string } | null>(null);
   if (!settings || !meta || !scan) return <section className="card"><Step n={3} title="Analysis" done={false} /></section>;
   const c = settings.config, p = settings.profile, m = scan.models;
   const types: string[] = p.offer_types?.length ? p.offer_types : meta.job_types;
@@ -258,6 +297,13 @@ function Analysis({ running }: { running: boolean }) {
   const noWords = m.by_keywords && !m.keywords.length;
   const left = scan.unfinished;
   const act = async (path: string, ok?: string) => { if (await run(() => api.post(path), ok)) refreshScan(); };
+  /** A new search (or 'Start again'): when this folder already has results, ask what becomes of them first. */
+  const startNew = async (path = "/scan/start") => {
+    const prev = await run(() => api.get<{ offers: number; relevant: number; folder: string }>("/scan/previous"));
+    if (!prev) return;
+    if (prev.offers) setAsking({ ...prev, path });
+    else act(path);
+  };
 
   let models = "No AI call in this search. ";
   if (m.ai_used) models = c.auto_models
@@ -314,20 +360,67 @@ function Analysis({ running }: { running: boolean }) {
             analyses only the offers not analysed yet. <b>Start again</b> reads every website from the first one.</p>
           <div className="row">
             <button className="btn primary" disabled={busy} onClick={() => act("/scan/resume")}>▶ Resume</button>
-            <button className="btn" disabled={busy} onClick={() => act("/scan/restart")}>↻ Start again</button>
+            <button className="btn" disabled={busy} onClick={() => startNew("/scan/restart")}>↻ Start again</button>
           </div>
         </div>
       )}
       <div className="row">
-        {!left && <button className="btn primary" disabled={running || !sites || noWords || busy} onClick={() => act("/scan/start")}
+        {!left && <button className="btn primary" disabled={running || !sites || noWords || busy} onClick={() => startNew()}
           title="A new search replaces this folder's results (your applications and comments stay)">
           ▶ Start in “{scan.summary.folder}”</button>}
         <button className="btn" disabled={!running} onClick={() => act("/scan/stop", "Stopping after the current pages…")}>■ Stop</button>
         {!sites && <span className="muted small">Load the career websites first (step 1).</span>}
         {noWords && <span className="muted small">Add at least one keyword (step 2).</span>}
       </div>
+      {asking && <PreviousResults info={asking} onClose={() => setAsking(null)} onStarted={() => { setAsking(null); refreshScan(); }} />}
       <Monitor />
     </section>
+  );
+}
+
+/** Before a new search: the folder's results of the last search are saved, kept or replaced. */
+function PreviousResults({ info, onClose, onStarted }: {
+  info: { offers: number; relevant: number; folder: string; path: string }; onClose: () => void; onStarted: () => void;
+}) {
+  const { run, busy } = useAction();
+  const [choice, setChoice] = useState<"save" | "keep" | "replace">("save");
+  const [name, setName] = useState(`${info.folder} — ${new Date().toLocaleDateString("fr-FR")}`);
+  const go = async () => {
+    const r = await run(() => api.post<{ saved_as: string | null }>(info.path, { previous: choice, save_name: name }),
+      choice === "save" ? `Saved as “${name}”: the search starts` : "The search starts");
+    if (r) onStarted();
+  };
+  const options: [typeof choice, string, string][] = [
+    ["save", "Save them, then start a new search",
+     "A copy of this folder as it is now (its results, applications and comments) is kept as a folder of its own, " +
+     "in the top bar. This folder then starts from empty results."],
+    ["keep", "Keep them and add the new offers", "The new offers join the ones already here."],
+    ["replace", "Replace them", "The results of the last search are deleted. Your applications and comments stay."],
+  ];
+  return (
+    <div className="modal-back" role="presentation" onClick={onClose}>
+      <div className="modal" role="dialog" aria-modal="true" aria-labelledby="prev-title" onClick={(e) => e.stopPropagation()}>
+        <h3 id="prev-title">New search in “{info.folder}”</h3>
+        <p className="muted small">This folder already has <b>{info.offers}</b> offers from the last search
+          ({info.relevant} relevant). What should become of them?</p>
+        <div role="radiogroup" aria-labelledby="prev-title" style={{ display: "grid", gap: 8 }}>
+          {options.map(([k, title, help]) => (
+            <label key={k} className={`choice${choice === k ? " on" : ""}`}>
+              <input type="radio" name="previous" checked={choice === k} onChange={() => setChoice(k)} />
+              <span><b>{title}</b><br /><span className="muted small">{help}</span></span>
+            </label>
+          ))}
+        </div>
+        {choice === "save" && (
+          <label className="field" style={{ marginTop: 12 }}>Name of the saved copy
+            <input type="text" value={name} onChange={(e) => setName(e.target.value)} /></label>
+        )}
+        <div className="row" style={{ marginTop: 16 }}>
+          <button className="btn primary" disabled={busy || (choice === "save" && !name.trim())} onClick={go}>▶ Start the search</button>
+          <button className="btn" onClick={onClose}>Cancel</button>
+        </div>
+      </div>
+    </div>
   );
 }
 

@@ -117,7 +117,8 @@ export default function ResultsPage() {
               <thead><tr>
                 <th title="You applied">applied</th>{head("title", "title")}{head("company", "company")}<th>location</th>
                 <th>region</th>{head("published", "published")}<th>online since</th><th>contract</th><th>time</th><th>topics</th>
-                {head("relevance", "relevance")}{head("match", "CV match")}<th>offer link</th><th>apply</th><th>my comment</th>
+                {head("relevance", "relevance")}{head("match", "CV match")}<th>offer link</th><th>apply</th>
+                <th>my comment</th><th>your actions</th>
               </tr></thead>
               <tbody>
                 {rows.map((o) => (
@@ -132,11 +133,15 @@ export default function ResultsPage() {
                     <td><Score value={o.relevance} /></td><td><Score value={o.match} /></td>
                     <td className="small">{o.link ? <a href={o.link} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}>{o.link}</a> : "—"}</td>
                     <td><button className="btn small" onClick={(e) => { e.stopPropagation(); setSel(o.uid); setAutofill(o.uid); }}>fill</button></td>
-                    <td className="muted small">{o.comment}</td>
+                    <RowActions o={o} onChange={(next) => {
+                      if (next === null && sel === o.uid) setSel(null);  // its card closes with it
+                      setOffers((cur) => next === null ? (cur ?? []).filter((x) => x.uid !== o.uid)
+                        : (cur ?? []).map((x) => (x.uid === o.uid ? next : x)));
+                    }} />
                   </tr>
                 ))}
                 {rows.length === 0 && (
-                  <tr><td colSpan={15} className="muted" style={{ padding: 24, textAlign: "center" }}>
+                  <tr><td colSpan={16} className="muted" style={{ padding: 24, textAlign: "center" }}>
                     No offer in “{current}”{kinds.length || places.length || times.length || q ? " with these filters" : ""}.
                     {current !== "Excluded" && counts["Excluded"] > 0 &&
                       <> {counts["Excluded"]} offers were set aside (another region, a word excluded, not one of your
@@ -156,6 +161,42 @@ export default function ResultsPage() {
       {sel && <OfferCard key={sel} uid={sel} autofill={autofill === sel} onChanged={load}
         onRemoved={() => { setSel(null); load(); }} onAutofilled={() => setAutofill(null)} />}
       <MyMarks onChanged={load} />
+    </>
+  );
+}
+
+// ------------------------------------------------------------------ the actions of a row: applied, removed, comment
+/** The last two cells of a row: your comment and your actions, saved at once. null: the offer was removed. */
+function RowActions({ o, onChange }: { o: Offer; onChange: (next: Offer | null) => void }) {
+  const toast = useToast();
+  const { run, busy } = useAction();
+  const [note, setNote] = useState(o.comment);
+  useEffect(() => setNote(o.comment), [o.comment]);
+  const stop = (e: React.SyntheticEvent) => e.stopPropagation();  // a click here does not open the offer's card
+  const mark = async (state: string | null, n = note) => {
+    const r = await run(() => api.post<{ state: string; note: string }>(`/offers/${o.uid}/mark`, { state, note: n }));
+    if (!r) return;
+    if (r.state === "dismissed") {
+      toast(`Removed: ${o.title.slice(0, 60)}`, "ok");
+      onChange(null);
+    } else onChange({ ...o, applied: r.state === "applied", comment: r.note });
+  };
+  return (
+    <>
+      <td onClick={stop} onKeyDown={stop} style={{ minWidth: 200 }}>
+        <input type="text" value={note} placeholder="add a comment…" aria-label={`Comment on ${o.title}`}
+          onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+          onBlur={() => note.trim() !== o.comment && mark(null, note)} style={{ padding: "5px 8px", fontSize: 13 }} />
+      </td>
+      <td onClick={stop} onKeyDown={stop}>
+        <div className="row" style={{ flexWrap: "nowrap", gap: 6 }}>
+          <button className={`btn small${o.applied ? "" : " primary"}`} disabled={busy} onClick={() => mark(o.applied ? "" : "applied")}
+            title={o.applied ? "You applied. Click to undo" : "Mark as applied: kept between searches"}>
+            {o.applied ? "✓ Applied" : "➤ Applied?"}</button>
+          <button className="btn small danger" disabled={busy} onClick={() => mark("dismissed")}
+            title="Remove: not for me. The next searches do not add it again" aria-label={`Remove ${o.title}`}>🗑</button>
+        </div>
+      </td>
     </>
   );
 }

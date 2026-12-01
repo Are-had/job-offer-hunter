@@ -616,6 +616,31 @@ def _kw(k: str, t: str) -> bool:  # whole-word match, tolerant to plurals
     return bool(k) and re.search(r"(?<![a-z0-9])" + re.escape(k) + r"(?:s|es|x)?(?![a-z0-9])", t) is not None
 
 
+def _spellings(k: str) -> set:
+    """'baby sitter' is also written 'babysitter', and the other way round ('baby-sitter' is cleaned to 'baby sitter')."""
+    out = {k}
+    if " " in k:
+        out.add(k.replace(" ", ""))
+    elif len(k) >= 8:
+        out.update(f"{k[:i]} {k[i:]}" for i in range(3, len(k) - 2))
+    return out
+
+
+def skipped(title, employer, profile) -> str:
+    """Why the user skips an offer at once, before any reading by the AI: one of their words in its title ('baby sitter',
+    'ménage') or one of their companies as its employer. '' when none. Accents, case, hyphens and plurals do not matter."""
+    t, e = _clean(title or ""), _clean(employer or "")
+    for w in profile.get("skip_words") or []:
+        k = _clean(w)
+        if k and any(_kw(v, t) for v in _spellings(k)):
+            return f"word '{w.strip()}' in the title"
+    for c in profile.get("skip_companies") or []:
+        k = _clean(c)
+        if k and any(_kw(v, e) or (not e and _kw(v, t)) for v in _spellings(k)):
+            return f"company '{c.strip()}'"
+    return ""
+
+
 # ---- 1. cleaning: what is not part of the title itself
 _GENDER = re.compile(r"\s*[(\[]?\s*\b(?:[hfmwdx]\s*/\s*[hfmwdx](?:\s*/\s*(?:nb|[hfmwdxn]))?|homme\s*/\s*femme|femme\s*/\s*homme|"
                      r"all genders?|tous genres)\b\s*[)\]]?", re.I)

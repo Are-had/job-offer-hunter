@@ -6,6 +6,7 @@ import io
 import csv
 import json
 from collections import Counter
+from datetime import datetime
 
 from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from fastapi.responses import Response, StreamingResponse
@@ -14,7 +15,8 @@ from pydantic import BaseModel
 from .core import READ_OUTCOME, SCANNER, folder_name, load_settings, models_caption, offer_row, scan_profile
 from jobfinder import market
 from jobfinder.scan import PROBLEM_ORDER, site_problem
-from jobfinder.store import (CVDocument, Job, OfferMark, SessionLocal, Source, file_coverage, forget_recent_offers,
+from jobfinder.store import (CVDocument, Job, OfferMark, SessionLocal, Source, active_folder, file_coverage,
+                             drop_scan_record, forget_recent_offers, save_folder_copy,
                              load_new_sources, recent_count, restart_session, unfinished_scan)
 from jobfinder.web import extract_urls, pasted_urls
 
@@ -160,14 +162,43 @@ def _can_start():
         raise HTTPException(400, "Add at least one keyword (step 2).")
 
 
+def _save_copy(name: str) -> str:
+    """The open folder as it is now, saved as a folder of its own -> its name."""
+    fid = active_folder()
+    name = name.strip() or f"{folder_name(fid)} — {datetime.now():%d %b %Y %H:%M}"
+    try:
+        return save_folder_copy(fid, name)["name"]
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+
+
+class StartIn(BaseModel):
+    previous: str = "replace"  # the folder's results of the last search: replace | keep (add to them) | save (a copy first)
+    save_name: str = ""  # the name of the saved copy (save)
+
+
 @router.post("/scan/start")
-def start():
+def start(body: StartIn | None = None):
+    """A new search in the open folder. Its last results are replaced, kept (the new offers are added to them), or saved
+    first as a folder of their own."""
+    body = body or StartIn()
+    if body.previous not in ("replace", "keep", "save"):
+        raise HTTPException(400, "previous: replace, keep or save")
     _can_start()
     with SessionLocal() as s:
         if unfinished_scan(s):
             raise HTTPException(409, "The last search did not finish: resume it or start again.")
-    SCANNER.start()
-    return {"started": True}
+    saved = _save_copy(body.save_name) if body.previous == "save" else None
+    SCANNER.start(keep_results=body.previous == "keep")
+    return {"started": True, "saved_as": saved}
+
+
+@router.get("/scan/previous")
+def previous():
+    """What a new search would replace: the offers of the open folder now."""
+    with SessionLocal() as s:
+        q = s.query(Job).filter(Job.status.notin_(["out_of_range", "dismissed"]))
+        return {"offers": q.count(), "relevant": q.filter(Job.status == "relevant").count(), "folder": folder_name()}
 
 
 @router.post("/scan/resume")
@@ -183,13 +214,21 @@ def resume():
 
 
 @router.post("/scan/restart")
-def restart():
-    """'Start again' after an unfinished search: its offers are kept 24 hours like any search's, then a new one starts."""
+def restart(body: StartIn | None = None):
+    """'Start again' after an unfinished search: its results are saved first, kept, or replaced (as for a new search);
+    its offers are kept 24 hours like any search's so that the websites are not read again."""
+    body = body or StartIn()
+    if body.previous not in ("replace", "keep", "save"):
+        raise HTTPException(400, "previous: replace, keep or save")
     _can_start()
+    saved = _save_copy(body.save_name) if body.previous == "save" else None
     with SessionLocal() as s:
-        restart_session(s)
-    SCANNER.start()
-    return {"started": True}
+        if body.previous == "keep":
+            drop_scan_record(s)  # nothing left to resume; the offers stay
+        else:
+            restart_session(s)
+    SCANNER.start(keep_results=body.previous == "keep")
+    return {"started": True, "saved_as": saved}
 
 
 @router.post("/scan/stop")

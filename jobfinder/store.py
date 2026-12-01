@@ -299,6 +299,19 @@ def create_folder(name: str, copy_from: str | None = None, copy_websites: bool =
     return folder
 
 
+def save_folder_copy(fid: str, name: str) -> dict:
+    """A copy of a folder as it is now (its websites, CVs list, settings, results, marks), kept as a folder of its own:
+    the results of a search are saved before a new search replaces them."""
+    folder = create_folder(name)
+    src, dst = folder_engine(fid).raw_connection(), folder_engine(folder["id"]).raw_connection()
+    try:
+        src.driver_connection.backup(dst.driver_connection)  # SQLite's own copy: consistent even with the WAL
+    finally:
+        src.close()
+        dst.close()
+    return folder
+
+
 def rename_folder(fid: str, name: str) -> dict:
     name = (name or "").strip()[:60]
     rows = folders()

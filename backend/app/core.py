@@ -96,7 +96,8 @@ class Scanner:
     def running(self) -> bool:
         return bool(self.prog.snap()[0]["running"]) or scan_running_elsewhere()
 
-    def start(self, resume: dict | None = None) -> None:
+    def start(self, resume: dict | None = None, keep_results: bool = False) -> None:
+        """keep_results: the new offers are added to this folder's results instead of replacing them."""
         cfg, prof, _ = load_settings()
         if resume:
             ids = resume["todo"]
@@ -104,7 +105,8 @@ class Scanner:
             prof = scan_profile(resume.get("profile") or prof)
         else:
             with SessionLocal() as s:
-                clear_results(s)  # a new search replaces this folder's results (your marks stay)
+                if not keep_results:
+                    clear_results(s)  # a new search replaces this folder's results (your marks stay)
                 keyword_sources(s, cfg)  # Hellowork searched with the profile's keywords (when ticked)
                 ids = [r.id for r in s.query(Source).all()]
             prof = scan_profile(prof)

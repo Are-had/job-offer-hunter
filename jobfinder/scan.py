@@ -16,7 +16,7 @@ from urllib.parse import parse_qsl, urlparse
 
 from .adapters import ScanState, date_order, distrust_shared_dates, make_gate
 from .classify import (analyze_title, classify_location, clean_location, clean_title, france_among_places, is_boilerplate_title,
-                       outside_regions, outside_work_time,
+                       outside_regions, outside_work_time, skipped,
                        location_from_text,
                        looks_like_date, offer_kinds_heading)
 from .config import HW_KEYWORDS_URL, LOG, run_config, utcnow
@@ -171,6 +171,11 @@ def apply_filters(s, cfg, profile, now=None, source_ids=None, merge=True):
             continue
         if d is None and cfg["unknown_date_policy"] == "review":
             flags.append("publication_date_unknown")
+        skip = skipped(job.title, job.employer, profile)
+        if skip:  # the user's own words or companies to skip ('baby sitter', a company): set aside at once, no AI
+            job.status, job.reason = "excluded", "skipped: " + skip
+            st["title_x"] += 1
+            continue
         loc = classify_location(job.location_original, ex.get("country_hint"),
                                 ex.get("remote_hint") if cfg["include_remote_fr"] else None, ex.get("applicant_countries"))
         if not loc["location_verified"] and job.description:
