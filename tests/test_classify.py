@@ -307,3 +307,21 @@ def test_a_skipped_offer_is_set_aside_when_the_website_is_read():
         got = {j.uid: (j.status, j.reason) for j in s.query(store.Job)}
     assert got["a"] == ("excluded", "skipped: word 'baby sitter' in the title")
     assert got["b"] == ("excluded", "skipped: company 'acadomia'") and got["c"][0] == "candidate"
+
+
+def test_the_years_of_experience_an_offer_asks_for():
+    from jobfinder.classify import experience_years as years, outside_experience
+    for text, n in (("Vous avez 3 ans d'expérience minimum", 3), ("Expérience exigée de 3 An(s)", 3), ("Expérience : 2 ans", 2),
+                    ("Vous justifiez de 3 à 5 ans d'expérience en data", 3), ("5+ years of professional experience", 5),
+                    ("at least 4 years of experience", 4), ("Bac+5, deux ans d'expérience", 2),
+                    ("minimum 2 years in a similar role", 2), ("Expérience professionnelle de 1 an", 1),
+                    ("Débutant accepté", 0), ("une première expérience est un plus", 0)):
+        assert years("Ingénieur", text) == n, text
+    # a company's history, months, a degree's years and nothing said are not asked years
+    for text in ("Fort de 30 ans d'expérience, notre cabinet recrute", "Fort de 10 ans d'expérience, notre cabinet recrute",
+                 "stage de 6 mois, 2 ans de master", "CDI, 35h, Paris"):
+        assert years("Ingénieur", text) is None, text
+    assert years("Data Engineer Senior", "") == 3 and years("Data Engineer Junior", "au moins 5 ans d'expérience") == 0
+    assert outside_experience("2", "Dev", "5 ans d'expérience") == "asks for 5+ years, you look for up to 2 years"
+    assert outside_experience("2", "Dev", "2 ans d'expérience") == outside_experience("", "Dev", "9 ans d'expérience") == ""
+    assert outside_experience("0", "Dev", "Rien") == ""

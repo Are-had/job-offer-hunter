@@ -16,7 +16,7 @@ from urllib.parse import parse_qsl, urlparse
 
 from .adapters import ScanState, date_order, distrust_shared_dates, make_gate
 from .classify import (analyze_title, classify_location, clean_location, clean_title, france_among_places, is_boilerplate_title,
-                       outside_regions, outside_work_time, skipped,
+                       outside_experience, outside_regions, outside_work_time, skipped,
                        location_from_text,
                        looks_like_date, offer_kinds_heading)
 from .config import HW_KEYWORDS_URL, LOG, run_config, utcnow
@@ -211,6 +211,11 @@ def apply_filters(s, cfg, profile, now=None, source_ids=None, merge=True):
         other_time = outside_work_time(profile.get("work_time"), job.employment_type, job.title, job.description)
         if other_time:  # 'temps plein' for a part-time search
             job.status, job.reason = "excluded", "working time: " + other_time
+            st["title_x"] += 1
+            continue
+        more = outside_experience(profile.get("max_experience"), job.title, job.description)
+        if more:  # '5 ans d'expérience' for a beginner
+            job.status, job.reason = "excluded", "experience: " + more
             st["title_x"] += 1
             continue
         if is_boilerplate_title(job.title) or offer_kinds_heading(job.title):

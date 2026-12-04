@@ -173,8 +173,23 @@ def _save_copy(name: str) -> str:
 
 
 class StartIn(BaseModel):
-    previous: str = "replace"  # the folder's results of the last search: replace | keep (add to them) | save (a copy first)
-    save_name: str = ""  # the name of the saved copy (save)
+    # the folder's results of the last search: save (a copy first, then empty results) | keep (the new offers are added).
+    # 'replace' is saved too: a search never deletes your results without a copy.
+    previous: str = "save"
+    save_name: str = ""  # the name of the saved copy ('' -> '<folder> — <date time>')
+
+
+def _saved_first(body: StartIn) -> str | None:
+    """The open folder's results saved as a folder of their own before a new search empties them -> its name (None when
+    the results are kept, or when there is nothing to save)."""
+    if body.previous not in ("replace", "keep", "save"):
+        raise HTTPException(400, "previous: save or keep")
+    if body.previous == "keep":
+        return None
+    with SessionLocal() as s:
+        if not s.query(Job).filter(Job.status.notin_(["out_of_range", "dismissed"])).count():
+            return None
+    return _save_copy(body.save_name)
 
 
 @router.post("/scan/start")
@@ -182,13 +197,11 @@ def start(body: StartIn | None = None):
     """A new search in the open folder. Its last results are replaced, kept (the new offers are added to them), or saved
     first as a folder of their own."""
     body = body or StartIn()
-    if body.previous not in ("replace", "keep", "save"):
-        raise HTTPException(400, "previous: replace, keep or save")
     _can_start()
     with SessionLocal() as s:
         if unfinished_scan(s):
             raise HTTPException(409, "The last search did not finish: resume it or start again.")
-    saved = _save_copy(body.save_name) if body.previous == "save" else None
+    saved = _saved_first(body)
     SCANNER.start(keep_results=body.previous == "keep")
     return {"started": True, "saved_as": saved}
 
@@ -218,10 +231,8 @@ def restart(body: StartIn | None = None):
     """'Start again' after an unfinished search: its results are saved first, kept, or replaced (as for a new search);
     its offers are kept 24 hours like any search's so that the websites are not read again."""
     body = body or StartIn()
-    if body.previous not in ("replace", "keep", "save"):
-        raise HTTPException(400, "previous: replace, keep or save")
     _can_start()
-    saved = _save_copy(body.save_name) if body.previous == "save" else None
+    saved = _saved_first(body)
     with SessionLocal() as s:
         if body.previous == "keep":
             drop_scan_record(s)  # nothing left to resume; the offers stay

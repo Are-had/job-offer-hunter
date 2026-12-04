@@ -14,7 +14,7 @@ from .core import (KIND_LABEL, STATUS_LABEL, load_settings, offer_row, offer_typ
 from jobfinder import apply as apply_form
 from jobfinder import cv as cvm
 from jobfinder import llm
-from jobfinder.classify import skipped
+from jobfinder.classify import outside_experience, skipped
 from jobfinder.config import run_config
 from jobfinder.store import CoverLetter, CVDocument, Job, OfferMark, SessionLocal, mark_offer
 from jobfinder.web import offer_link
@@ -150,16 +150,21 @@ def forget_mark(uid: str):
 
 
 @router.post("/skip/apply")
+@router.post("/filters/apply")
 def apply_skips():
-    """The words and companies to skip, applied to the offers already found in this folder (a new search applies them as
-    it reads the websites)."""
+    """The words and companies to skip and the years of experience, applied to the offers already found in this folder (a
+    new search applies them as it reads the websites). Your applied offers stay."""
     _, prof, _ = load_settings()
     n = 0
     with SessionLocal() as s:
+        applied = {u for (u,) in s.query(OfferMark.uid).filter(OfferMark.state == "applied")}
         for j in s.query(Job).filter(Job.status.notin_(["excluded", "dismissed", "out_of_range"])):
+            if j.uid in applied:
+                continue
             why = skipped(j.title, j.employer, prof)
-            if why:
-                j.status, j.reason = "excluded", "skipped: " + why
+            more = "" if why else outside_experience(prof.get("max_experience"), j.title, j.description)
+            if why or more:
+                j.status, j.reason = "excluded", ("skipped: " + why) if why else ("experience: " + more)
                 n += 1
         s.commit()
     return {"set_aside": n}

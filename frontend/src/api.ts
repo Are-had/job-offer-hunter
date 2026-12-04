@@ -68,6 +68,7 @@ export interface Meta {
   provider_labels: Dict; paid_providers: string[]; type_labels: Dict; kind_labels: Dict; status_labels: Dict;
   regions: Dict;  // '11': 'Île-de-France'
   work_times: Dict;  // 'full': 'Full-time', 'part': 'Part-time'
+  experiences: Dict;  // '2': 'Up to 2 years' (the most years an offer may ask for)
 }
 
 // the settings are free-form dictionaries saved as they are (config, profile, applicant)

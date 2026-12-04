@@ -209,6 +209,27 @@ function Skips({ words, companies, disabled, onSave }: {
   );
 }
 
+/** The most years of experience an offer may ask for ('débutant accepté', '2 ans d'expérience'): more is set aside. */
+function Experience({ options, value, disabled, onSave }: {
+  options: Record<string, string>; value: string; disabled: boolean; onSave: (v: string) => void;
+}) {
+  const { run, busy } = useAction();
+  const toast = useToast();
+  const apply = () => run(() => api.post<{ set_aside: number }>("/filters/apply"))
+    .then((r) => r && toast(r.set_aside ? `${r.set_aside} offers of the current results set aside` : "No current offer to set aside", "ok"));
+  return (
+    <div style={{ marginTop: 14 }}>
+      <Seg label="Experience asked" options={["", ...Object.keys(options)]} value={value}
+        format={(o) => (o ? options[o] : "Any")} onChange={onSave} disabled={disabled} />
+      <p className="muted small">An offer asking for more years ('5 ans d'expérience', '3+ years of experience', a 'Senior' title)
+        is set aside. 'Débutant accepté', 'junior' or 'jeune diplômé' counts as no experience; '3 à 5 ans' as 3. An offer that
+        does not say it is kept.{" "}
+        {value && <button className="btn small" disabled={busy || disabled} onClick={apply}>Apply to the current results too</button>}
+      </p>
+    </div>
+  );
+}
+
 const CIV = ["", "M.", "Mme"];
 const AUTH: Record<string, string> = { "": "Not said (left to me)", yes: "Yes, I can work in France", visa: "No, I need a visa sponsorship" };
 const AVAIL: Record<string, string> = { "": "Not said (left to me)", immediately: "Immediately", "1 month": "Within 1 month", "3 months": "Within 3 months" };
@@ -324,6 +345,8 @@ function Analysis({ running }: { running: boolean }) {
         <p className="muted small">Read from the website's employment type, the title, then the offer's text ('temps partiel',
           '24 h par semaine'). An offer that does not say it, or offers both, is kept.</p>
       </div>
+      <Experience options={meta.experiences ?? {}} value={p.max_experience ?? ""} disabled={running}
+        onSave={(v) => save("profile", { max_experience: v })} />
       <Where regions={meta.regions} value={p.regions ?? []} onChange={(v) => save("profile", { regions: v })} />
       <div style={{ marginTop: 14 }}>
         <Seg label="Published within" options={meta.presets} value={preset} onChange={(v) => save("config", { date_preset: v })} />
@@ -383,7 +406,7 @@ function PreviousResults({ info, onClose, onStarted }: {
   info: { offers: number; relevant: number; folder: string; path: string }; onClose: () => void; onStarted: () => void;
 }) {
   const { run, busy } = useAction();
-  const [choice, setChoice] = useState<"save" | "keep" | "replace">("save");
+  const [choice, setChoice] = useState<"save" | "keep">("save");
   const [name, setName] = useState(`${info.folder} — ${new Date().toLocaleDateString("fr-FR")}`);
   const go = async () => {
     const r = await run(() => api.post<{ saved_as: string | null }>(info.path, { previous: choice, save_name: name }),
@@ -395,14 +418,14 @@ function PreviousResults({ info, onClose, onStarted }: {
      "A copy of this folder as it is now (its results, applications and comments) is kept as a folder of its own, " +
      "in the top bar. This folder then starts from empty results."],
     ["keep", "Keep them and add the new offers", "The new offers join the ones already here."],
-    ["replace", "Replace them", "The results of the last search are deleted. Your applications and comments stay."],
   ];
   return (
     <div className="modal-back" role="presentation" onClick={onClose}>
       <div className="modal" role="dialog" aria-modal="true" aria-labelledby="prev-title" onClick={(e) => e.stopPropagation()}>
         <h3 id="prev-title">New search in “{info.folder}”</h3>
         <p className="muted small">This folder already has <b>{info.offers}</b> offers from the last search
-          ({info.relevant} relevant). What should become of them?</p>
+          ({info.relevant} relevant). What should become of them? They are never deleted: either kept here, or
+          saved in a folder of their own.</p>
         <div role="radiogroup" aria-labelledby="prev-title" style={{ display: "grid", gap: 8 }}>
           {options.map(([k, title, help]) => (
             <label key={k} className={`choice${choice === k ? " on" : ""}`}>

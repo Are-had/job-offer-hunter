@@ -242,3 +242,32 @@ def test_the_words_and_companies_to_skip_apply_to_the_current_results_too(client
     assert client.post("/api/skip/apply").json() == {"set_aside": 2}
     offers = {o["uid"]: (o["status"], o["why"]) for o in client.get("/api/offers").json()}
     assert offers["k1"] == ("excluded", "skipped: word 'baby sitter' in the title") and offers["k2"][0] == "relevant"
+
+
+def test_the_years_of_experience_apply_to_the_current_results_but_not_to_offers_i_applied_to(client):
+    _job("e1", description="Vous avez 5 ans d'expérience en data."), _job("e2", description="Débutant accepté")
+    _job("e3", description="Rien sur l'expérience."), _job("e4", description="7 years of experience")
+    client.post("/api/offers/e4/mark", json={"state": "applied"})
+    assert "2" in client.get("/api/meta").json()["experiences"]
+    client.put("/api/settings/profile", json={"max_experience": "2"})
+    assert client.post("/api/filters/apply").json() == {"set_aside": 1}
+    offers = {o["uid"]: (o["status"], o["why"]) for o in client.get("/api/offers").json()}
+    assert offers["e1"] == ("excluded", "experience: asks for 5+ years, you look for up to 2 years")
+    assert offers["e2"][0] == offers["e3"][0] == offers["e4"][0] == "relevant"
+
+
+def test_a_new_search_never_deletes_the_results_without_a_copy(client):
+    from backend.app import core
+    client.post("/api/sources/urls", json={"text": "https://careers.example.com/jobs"})
+    _job("r1"), _job("r2", status="candidate")
+    real = core.SCANNER.start
+    core.SCANNER.start = lambda resume=None, keep_results=False: None  # no real search
+    try:
+        for previous in ("replace", "save"):  # 'replace' (an older page) is saved too
+            r = client.post("/api/scan/start", json={"previous": previous}).json()
+            assert r["saved_as"], previous
+            copy = next(f for f in client.get("/api/folders").json()["folders"] if f["name"] == r["saved_as"])
+            assert copy["relevant"] == 1
+            client.delete(f"/api/folders/{copy['id']}")
+    finally:
+        core.SCANNER.start = real

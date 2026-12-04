@@ -17,7 +17,7 @@ if str(ROOT) not in sys.path:
 
 from jobfinder import llm, market  # noqa: E402
 from jobfinder.analysis import analyze_pipeline  # noqa: E402
-from jobfinder.classify import (KIND_GROUPS, KIND_LABEL, OFFER_TYPES, WORK_TIMES, contract_type, fr_regions,  # noqa: E402
+from jobfinder.classify import (EXPERIENCES, KIND_GROUPS, KIND_LABEL, OFFER_TYPES, WORK_TIMES, contract_type, fr_regions,  # noqa: E402
                                 regions_of, wanted_types, work_time)
 from jobfinder.config import (APPLICANT_DEFAULT, CONFIG_DEFAULT, PRESET_DAYS, PROFILE_DEFAULT,  # noqa: E402
                               run_profile, upgrade_config, upgrade_profile)
@@ -222,7 +222,8 @@ def meta() -> dict:
     return {"offer_types": OFFER_TYPES, "job_types": list(KIND_GROUPS["job"]), "presets": PRESETS,
             "search_modes": SEARCH_MODES, "providers": list(cfg["providers"]), "provider_labels": PROVIDER_LABEL,
             "paid_providers": sorted(llm.PAID), "type_labels": TYPE_LABEL, "kind_labels": KIND_LABEL,
-            "status_labels": STATUS_LABEL, "regions": fr_regions(), "work_times": WORK_TIMES}
+            "status_labels": STATUS_LABEL, "regions": fr_regions(), "work_times": WORK_TIMES,
+            "experiences": EXPERIENCES}
 
 
 def wanted(prof: dict) -> list[str]:

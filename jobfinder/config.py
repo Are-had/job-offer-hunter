@@ -119,6 +119,7 @@ PROFILE_DEFAULT = {
     "my_keywords": [],  # the words of a search by keywords (Search page)
     "skip_words": [],  # offers whose title has one of these words are set aside at once ('baby sitter', 'ménage')
     "skip_companies": [],  # offers of these companies are set aside at once
+    "max_experience": "",  # '0', '1', '2', '3', '5' or '' (any): the most years an offer may ask for (classify.experience_years)
     "work_time": "",  # 'full', 'part' or '' (either): the working time of this search (classify.work_time)
     "regions": [],  # the French regions of this search ('11' = Île-de-France, classify.fr_regions); [] = all of France
     "keywords_rev": 3,  # the defaults' keyword revision this profile has received (see upgrade_profile)

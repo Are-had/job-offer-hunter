@@ -517,6 +517,67 @@ def outside_work_time(wanted, employment_type="", title="", text="") -> str:
     return f"{WORK_TIMES[got].lower()} offer, you look for {WORK_TIMES[wanted].lower()}"
 
 
+# the years of experience an offer asks for ('3 ans d'expérience', 'expérience exigée de 3 an(s)', '5+ years of experience')
+EXPERIENCES = {"0": "Beginner (no experience)", "1": "Up to 1 year", "2": "Up to 2 years", "3": "Up to 3 years",
+               "5": "Up to 5 years"}
+_N = r"(\d{1,2}|un|une|deux|trois|quatre|cinq|six|sept|huit|dix|one|two|three|four|five|six|seven|eight|ten)"
+_WORDS = {"un": 1, "une": 1, "one": 1, "deux": 2, "two": 2, "trois": 3, "three": 3, "quatre": 4, "four": 4, "cinq": 5,
+          "five": 5, "six": 6, "sept": 7, "seven": 7, "huit": 8, "eight": 8, "dix": 10, "ten": 10}
+_YEARS = r"(?:ans?|ann[eé]es?|an\(s\)|years?|yrs?)"
+_EXP = r"(?:exp[eé]riences?|experience|expertise)"
+_ASKS = [  # each finds the smallest number of years asked ('3 à 5 ans' -> 3)
+    # '3 ans d'expérience', '3 à 5 ans d'expérience', '2 ans minimum d'expérience', '5+ years of professional experience'
+    re.compile(rf"{_N} ?\+? ?(?:(?:[aà]|-|–|to|ou) ?\d{{1,2}} ?)?{_YEARS} ?(?:minimum|au moins|ou plus|et plus|or more|\+)? ?"
+               rf"(?:d['’ ]? ?|de |of |d'une )?(?:\w+ ){{0,2}}?{_EXP}"),
+    # 'expérience de 3 ans', 'expérience exigée de 3 an(s)', 'expérience professionnelle : 2 ans minimum', 'experience: 3 years'
+    re.compile(rf"{_EXP} (?:\w+ ){{0,3}}?(?:de |d'au moins |d'|: ?|minimum |of |requise de |exig[eé]e de |at least )?"
+               rf"(?:au moins |minimum |at least )?{_N} ?\+? ?(?:(?:[aà]|-|–|to) ?\d{{1,2}} ?)?{_YEARS}"),
+    # 'au moins 3 ans dans un poste similaire', 'minimum 5 years in a similar role'
+    re.compile(rf"(?:au moins|minimum|at least|a minimum of) {_N} ?\+? ?{_YEARS} (?:dans|en|sur|in|as|on) (?:un |une |a |an |le |la )?"
+               rf"(?:poste|fonction|role|position|similar|similaire|equivalent)"),
+]
+# a company's or a team's own history, not what is asked: 'fort de 30 ans d'expérience', 'depuis 20 ans'
+_NOT_ASKED = re.compile(r"(?:forts?e?s? de|riches? de|depuis|cumul\w*|notre|our|nos|with over|avec plus de \d{2}|plus de \d{2})"
+                        r"\W*(?:\w+\W+){0,2}$")
+_BEGINNER = re.compile(r"\b(d[eé]butants?e?s? (?:accept[eé]e?s?|bienvenue?s?|possibles?)|accessible aux d[eé]butants|"
+                       r"premi[eè]re exp[eé]rience|sans exp[eé]rience|aucune exp[eé]rience (?:n'est |requise|exig[eé]e)|"
+                       r"no (?:prior )?experience (?:is )?(?:required|needed)|entry level|graduate programme|jeunes? dipl[oô]m[eé]e?s?)\b")
+_TITLE_YEARS = [(re.compile(r"\b(senior|sr\.?|confirm[eé]e?s?|exp[eé]riment[eé]e?s?|experienced)\b"), 3),
+                (re.compile(r"\b(junior|jr\.?|d[eé]butante?s?|entry level|graduate|jeunes? dipl[oô]m[eé]e?s?)\b"), 0)]
+
+
+def experience_years(title="", text="") -> int | None:
+    """The fewest years of experience the offer asks for, or None when it does not say. A beginner's offer ('débutant
+    accepté', 'junior', 'jeune diplômé') counts 0; a 'senior' or 'confirmé' title at least 3 when the text gives no number."""
+    t = re.sub(r"\s+", " ", (text or "")[:8000].lower().replace("’", "'"))
+    asked = []
+    for rx in _ASKS:
+        for m in rx.finditer(t):
+            if _NOT_ASKED.search(t[max(0, m.start() - 40):m.start()]):
+                continue
+            n = m.group(1)
+            n = _WORDS.get(n) if not n.isdigit() else int(n)
+            if n is not None and n <= 15:  # 20, 30, 50 ans: a company's history
+                asked.append(n)
+    tl = (title or "").lower()
+    if _BEGINNER.search(t) or _TITLE_YEARS[1][0].search(tl):
+        return 0
+    if asked:
+        return min(asked)
+    return _TITLE_YEARS[0][1] if _TITLE_YEARS[0][0].search(tl) else None
+
+
+def outside_experience(wanted, title="", text="") -> str:
+    """Why an offer asks for more experience than the user has ('' when it does not, when any is fine, or when the offer
+    does not say it)."""
+    if str(wanted) not in EXPERIENCES:
+        return ""
+    got = experience_years(title, text)
+    if got is None or got <= int(wanted):
+        return ""
+    return f"asks for {got}+ years, you look for {EXPERIENCES[str(wanted)].lower()}"
+
+
 def _part_country(p: str):
     if _FR_MARK_RX.search(p):
         return "FR"
