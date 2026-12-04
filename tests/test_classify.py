@@ -315,6 +315,7 @@ def test_the_years_of_experience_an_offer_asks_for():
                     ("Vous justifiez de 3 à 5 ans d'expérience en data", 3), ("5+ years of professional experience", 5),
                     ("at least 4 years of experience", 4), ("Bac+5, deux ans d'expérience", 2),
                     ("minimum 2 years in a similar role", 2), ("Expérience professionnelle de 1 an", 1),
+                    ("au moins deux à trois années d'expérience", 2), ("candidates with 2/3 years experience in AI", 2),
                     ("Débutant accepté", 0), ("une première expérience est un plus", 0)):
         assert years("Ingénieur", text) == n, text
     # a company's history, months, a degree's years and nothing said are not asked years

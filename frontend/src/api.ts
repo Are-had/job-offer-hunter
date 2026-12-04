@@ -11,7 +11,7 @@ export interface Folders { active: string; folders: Folder[] }
 
 export interface Offer {
   uid: string; title: string; company: string; location: string; published: string; online_since: string;
-  type: string; region: string; time: string; topics: string; relevance: number | null; match: number | null; link: string | null;
+  type: string; region: string; time: string; experience: string; topics: string; relevance: number | null; match: number | null; link: string | null;
   status: string; applied: boolean; comment: string; not_checked: boolean; why: string;
 }
 

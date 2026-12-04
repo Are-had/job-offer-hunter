@@ -254,6 +254,8 @@ def test_the_years_of_experience_apply_to_the_current_results_but_not_to_offers_
     offers = {o["uid"]: (o["status"], o["why"]) for o in client.get("/api/offers").json()}
     assert offers["e1"] == ("excluded", "experience: asks for 5+ years, you look for up to 2 years")
     assert offers["e2"][0] == offers["e3"][0] == offers["e4"][0] == "relevant"
+    shown = {o["uid"]: o["experience"] for o in client.get("/api/offers").json()}
+    assert (shown["e1"], shown["e2"], shown["e3"], shown["e4"]) == ("5 years", "Beginner", "not stated", "7 years")
 
 
 def test_a_new_search_never_deletes_the_results_without_a_copy(client):

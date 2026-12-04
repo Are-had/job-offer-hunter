@@ -18,7 +18,7 @@ if str(ROOT) not in sys.path:
 from jobfinder import llm, market  # noqa: E402
 from jobfinder.analysis import analyze_pipeline  # noqa: E402
 from jobfinder.classify import (EXPERIENCES, KIND_GROUPS, KIND_LABEL, OFFER_TYPES, WORK_TIMES, contract_type, fr_regions,  # noqa: E402
-                                regions_of, wanted_types, work_time)
+                                experience_years, regions_of, wanted_types, work_time)
 from jobfinder.config import (APPLICANT_DEFAULT, CONFIG_DEFAULT, PRESET_DAYS, PROFILE_DEFAULT,  # noqa: E402
                               run_profile, upgrade_config, upgrade_profile)
 from jobfinder.scan import Progress, run_scan  # noqa: E402
@@ -138,6 +138,18 @@ def time_label(j: Job) -> str:
     return _TIMES[key]
 
 
+_EXPS: dict = {}  # (uid, content hash) -> 'Beginner' | '3 years' | 'not stated'
+
+
+def experience_label(j: Job) -> str:
+    """The years of experience the offer asks for: 'Beginner', '1 year', '3 years' or 'not stated' (classify.experience_years)."""
+    key = (j.uid, j.content_hash, j.title)
+    if key not in _EXPS:
+        n = experience_years(j.title, j.description)
+        _EXPS[key] = "not stated" if n is None else "Beginner" if n == 0 else f"{n} year{'s' if n > 1 else ''}"
+    return _EXPS[key]
+
+
 def warm_regions():
     """The region of every place and the working time of every offer of the open folder, worked out once in the
     background: the Results page does not wait for them (a few seconds for thousands of offers)."""
@@ -147,6 +159,7 @@ def warm_regions():
                 region_names(loc)
             for j in s.query(Job).filter(Job.status.notin_(["out_of_range", "dismissed"])).yield_per(200):
                 time_label(j)  # and the working time of each offer
+                experience_label(j)  # and the years of experience it asks for
     except Exception:  # pragma: no cover - only a head start: the page works it out itself otherwise
         pass
 
@@ -201,7 +214,7 @@ def offer_row(j: Job, mark=None) -> dict:
                 published=f"{j.pub_date:%Y-%m-%d}" if j.pub_date else "",
                 online_since=online_for((j.extra or {}).get("first_seen")),
                 type=TYPE_LABEL.get(offer_type(j), "not stated"), region=region_names(j.location_original or j.city),
-                time=time_label(j),
+                time=time_label(j), experience=experience_label(j),
                 topics=", ".join(r.get("research_topics") or ti.get("topics", [])),
                 relevance=j.relevance_score, match=j.match_score, link=link, status=j.status,
                 applied=bool(mark and mark.state == "applied"), comment=(mark.note or "") if mark else "",

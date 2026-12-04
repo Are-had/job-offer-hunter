@@ -198,3 +198,4 @@ td.title { min-width: 260px; }
 .choice:hover { border-color: var(--ink-faint); }
 .choice.on { border-color: var(--accent-soft); background: rgba(46,90,172,.14); }
 .choice input { margin-top: 4px; accent-color: var(--accent); }
+td.warn { color: #d29a3a; font-weight: 600; }  /* an offer asking for 3 years of experience or more */

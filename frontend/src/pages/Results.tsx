@@ -15,6 +15,8 @@ type SortKey = "match" | "relevance" | "published" | "title" | "company";
 const NO_REGION = "No region stated";
 /** The regions of an offer ('Île-de-France, Occitanie'), or 'No region stated' ('France', remote, several sites). */
 const regionsOf = (o: Offer) => (o.region ? o.region.split(", ") : [NO_REGION]);
+/** 'Beginner' -> 0, '3 years' -> 3, 'not stated' -> 99 (last). */
+const yearsOf = (x: string) => (x === "Beginner" ? 0 : parseInt(x, 10) || 99);
 
 export default function ResultsPage() {
   const { scan, meta } = useShared();
@@ -24,6 +26,7 @@ export default function ResultsPage() {
   const [kinds, setKinds] = useState<string[]>([]);
   const [places, setPlaces] = useState<string[]>([]);
   const [times, setTimes] = useState<string[]>([]);
+  const [exps, setExps] = useState<string[]>([]);
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "match", desc: true });
   const [sel, setSel] = useState<string | null>(null);
   const [autofill, setAutofill] = useState<string | null>(null);
@@ -46,6 +49,7 @@ export default function ResultsPage() {
     if (kinds.length) v = v.filter((o) => kinds.includes(o.type));
     if (places.length) v = v.filter((o) => regionsOf(o).some((r) => places.includes(r)));
     if (times.length) v = v.filter((o) => times.includes(o.time));
+    if (exps.length) v = v.filter((o) => exps.includes(o.experience));
     if (q.trim()) {
       const w = q.trim().toLowerCase();
       v = v.filter((o) => `${o.title} ${o.company} ${o.topics} ${o.type} ${o.comment}`.toLowerCase().includes(w));
@@ -60,15 +64,18 @@ export default function ResultsPage() {
       if (!r && sort.key === "match") r = (a.relevance ?? -1) - (b.relevance ?? -1) || a.published.localeCompare(b.published);
       return sort.desc ? -r : r;
     });
-  }, [offers, current, kinds, places, times, q, sort]);
+  }, [offers, current, kinds, places, times, exps, q, sort]);
   const timeList = useMemo(() => ["Full-time", "Part-time", "not stated"]
     .filter((t) => (offers ?? []).filter(VIEWS[current]).some((o) => o.time === t)), [offers, current]);
+  // 'Beginner', '1 year', '2 years'… then 'not stated': the years asked by the offers of this view
+  const expList = useMemo(() => [...new Set((offers ?? []).filter(VIEWS[current]).map((o) => o.experience))]
+    .sort((a, b) => (yearsOf(a) - yearsOf(b))), [offers, current]);
   // the regions of the offers of this view only (the excluded ones are in the 'Excluded' view)
   const regionList = useMemo(() => [...new Set((offers ?? []).filter(VIEWS[current]).flatMap(regionsOf))]
     .sort((a, b) => (a === NO_REGION ? 1 : b === NO_REGION ? -1 : a.localeCompare(b, "fr"))), [offers, current]);
 
   const exportCsv = () => {
-    const cols: (keyof Offer)[] = ["applied", "title", "company", "location", "region", "time", "published", "online_since", "type", "topics", "relevance", "match", "link", "comment"];
+    const cols: (keyof Offer)[] = ["applied", "title", "company", "location", "region", "time", "experience", "published", "online_since", "type", "topics", "relevance", "match", "link", "comment"];
     const esc = (x: unknown) => `"${String(x ?? "").replace(/"/g, '""')}"`;
     const csv = [cols.join(","), ...rows.map((o) => cols.map((k) => esc(o[k])).join(","))].join("\n");
     const a = document.createElement("a");
@@ -109,6 +116,9 @@ export default function ResultsPage() {
           {timeList.length > 1 && <div style={{ margin: "12px 0" }}>
             <Pills label="Working time" options={timeList} value={times} onChange={setTimes}
               format={(x) => `${x} (${(offers ?? []).filter(VIEWS[current]).filter((o) => o.time === x).length})`} /></div>}
+          {expList.length > 1 && <div style={{ margin: "12px 0" }}>
+            <Pills label="Experience asked" options={expList} value={exps} onChange={setExps}
+              format={(x) => `${x} (${(offers ?? []).filter(VIEWS[current]).filter((o) => o.experience === x).length})`} /></div>}
           {present.length > 1 && <div style={{ margin: "12px 0" }}>
             <Pills label="Contract" options={present} value={kinds} onChange={setKinds}
               format={(x) => `${x} (${(offers ?? []).filter(VIEWS[current]).filter((o) => o.type === x).length})`} /></div>}
@@ -116,7 +126,7 @@ export default function ResultsPage() {
             <table>
               <thead><tr>
                 <th title="You applied">applied</th>{head("title", "title")}{head("company", "company")}<th>location</th>
-                <th>region</th>{head("published", "published")}<th>online since</th><th>contract</th><th>time</th><th>topics</th>
+                <th>region</th>{head("published", "published")}<th>online since</th><th>contract</th><th>time</th><th>experience</th><th>topics</th>
                 {head("relevance", "relevance")}{head("match", "CV match")}<th>offer link</th><th>apply</th>
                 <th>my comment</th><th>your actions</th>
               </tr></thead>
@@ -129,7 +139,9 @@ export default function ResultsPage() {
                       {o.why && <div className="faint small">set aside: {o.why}</div>}</td>
                     <td>{o.company}</td><td className="muted">{o.location}</td><td className="small">{o.region}</td>
                     <td className="muted">{o.published || "not stated"}</td><td className="muted small">{o.online_since}</td>
-                    <td>{o.type}</td><td className="small">{o.time}</td><td className="muted small">{o.topics}</td>
+                    <td>{o.type}</td><td className="small">{o.time}</td>
+                    <td className={`small${yearsOf(o.experience) >= 3 && yearsOf(o.experience) < 99 ? " warn" : ""}`}>{o.experience}</td>
+                    <td className="muted small">{o.topics}</td>
                     <td><Score value={o.relevance} /></td><td><Score value={o.match} /></td>
                     <td className="small">{o.link ? <a href={o.link} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}>{o.link}</a> : "—"}</td>
                     <td><button className="btn small" onClick={(e) => { e.stopPropagation(); setSel(o.uid); setAutofill(o.uid); }}>fill</button></td>

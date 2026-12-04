@@ -521,17 +521,18 @@ def outside_work_time(wanted, employment_type="", title="", text="") -> str:
 EXPERIENCES = {"0": "Beginner (no experience)", "1": "Up to 1 year", "2": "Up to 2 years", "3": "Up to 3 years",
                "5": "Up to 5 years"}
 _N = r"(\d{1,2}|un|une|deux|trois|quatre|cinq|six|sept|huit|dix|one|two|three|four|five|six|seven|eight|ten)"
+_TO = rf"(?:(?:[aà]|-|–|/|to|ou) ?(?:\d{{1,2}}|{_N[1:-1]}) ?)?"  # '3 à 5', 'deux à trois', '2/3': the first counts
 _WORDS = {"un": 1, "une": 1, "one": 1, "deux": 2, "two": 2, "trois": 3, "three": 3, "quatre": 4, "four": 4, "cinq": 5,
           "five": 5, "six": 6, "sept": 7, "seven": 7, "huit": 8, "eight": 8, "dix": 10, "ten": 10}
 _YEARS = r"(?:ans?|ann[eé]es?|an\(s\)|years?|yrs?)"
 _EXP = r"(?:exp[eé]riences?|experience|expertise)"
 _ASKS = [  # each finds the smallest number of years asked ('3 à 5 ans' -> 3)
     # '3 ans d'expérience', '3 à 5 ans d'expérience', '2 ans minimum d'expérience', '5+ years of professional experience'
-    re.compile(rf"{_N} ?\+? ?(?:(?:[aà]|-|–|to|ou) ?\d{{1,2}} ?)?{_YEARS} ?(?:minimum|au moins|ou plus|et plus|or more|\+)? ?"
+    re.compile(rf"{_N} ?\+? ?{_TO}{_YEARS} ?(?:minimum|au moins|ou plus|et plus|or more|\+)? ?"
                rf"(?:d['’ ]? ?|de |of |d'une )?(?:\w+ ){{0,2}}?{_EXP}"),
     # 'expérience de 3 ans', 'expérience exigée de 3 an(s)', 'expérience professionnelle : 2 ans minimum', 'experience: 3 years'
     re.compile(rf"{_EXP} (?:\w+ ){{0,3}}?(?:de |d'au moins |d'|: ?|minimum |of |requise de |exig[eé]e de |at least )?"
-               rf"(?:au moins |minimum |at least )?{_N} ?\+? ?(?:(?:[aà]|-|–|to) ?\d{{1,2}} ?)?{_YEARS}"),
+               rf"(?:au moins |minimum |at least )?{_N} ?\+? ?{_TO}{_YEARS}"),
     # 'au moins 3 ans dans un poste similaire', 'minimum 5 years in a similar role'
     re.compile(rf"(?:au moins|minimum|at least|a minimum of) {_N} ?\+? ?{_YEARS} (?:dans|en|sur|in|as|on) (?:un |une |a |an |le |la )?"
                rf"(?:poste|fonction|role|position|similar|similaire|equivalent)"),
