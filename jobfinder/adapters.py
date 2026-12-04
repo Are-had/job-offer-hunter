@@ -536,12 +536,28 @@ def _page_title(soup, url):
     return " - ".join(parts).strip()
 
 
+# the experience a job website shows in the offer's header, outside its JSON-LD text: Hellowork 'Exp. 5 à 10 ans',
+# SmartRecruiters 'Expérience requise : A partir de 5 ans', Welcome to the Jungle 'Expérience : > 5 ans'
+_PAGE_EXP = re.compile(r"(?i)(?<![\w.])(?:Exp\. ?(?:-|<)? ?\d{1,2}(?: ?(?:à|a|-) ?\d{1,2})? ?ans?(?: min\.?)?|"
+                       r"D[ée]butant accept[ée]|Exp[ée]rience (?:requise|exig[ée]e|souhait[ée]e)? ?: ?"
+                       r"(?:[àa] partir de|>|<|minimum|plus de|moins de)? ?\d{1,2}(?: ?(?:à|a|-) ?\d{1,2})? ?(?:ans?|an\(s\)|mois))")
+
+
+def page_experience(soup) -> str:
+    """The experience field of the offer's page ('Exp. 5 à 10 ans'), '' when it shows none."""
+    m = _PAGE_EXP.search(re.sub(r"\s+", " ", soup.get_text(" "))[:60000])
+    return m.group(0).strip() if m else ""
+
+
 def _parse_detail(html, url, now=None, card=None):
     soup = BeautifulSoup(html, PARSER)
     ld = _jsonld_jobs(soup, url)
     if ld:
         job = ld[0]
         job["url"] = job["apply_url"] = url
+        exp = page_experience(soup)  # shown in the page's header, not in the JSON-LD text (whose own figure can be wrong)
+        if exp and exp.lower() not in job["description"].lower():
+            job["description"] = f"{exp}. {job['description']}"
     else:
         # the site's logo is sometimes an <h1> linking home ('<h1><a href="/">Recrutement</a></h1>'): not the offer's title
         home = lambda h: (a := h.find("a", href=True)) and urlparse(urljoin(url, a["href"])).path in ("", "/") \

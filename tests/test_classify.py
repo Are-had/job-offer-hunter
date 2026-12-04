@@ -344,3 +344,18 @@ def test_the_job_websites_own_experience_field_and_numbers_beat_beginner_words()
     for text in ("Durée attendue sur le poste : 3 ans", "Le Conseil départemental est élu pour 6 ans",
                  "Great Place To Work France et Europe pendant 4 ans", "Avec plus de 100 ans d'expérience dans la santé"):
         assert years("Data Scientist", text) is None, text
+
+
+def test_the_experience_shown_in_the_page_header_is_kept_with_a_json_ld_offer():
+    """4 Dec 2026: Hellowork shows 'Exp. 5 à 10 ans' in the header; its JSON-LD text does not say it (and says 12 months)."""
+    from jobfinder.adapters import _parse_detail
+    from jobfinder.classify import experience_years
+    html = """<html><head><script type="application/ld+json">{"@type": "JobPosting", "title": "Data Scientist",
+      "description": "Pose deux fois la même question à ChatGPT.", "datePosted": "2026-12-02",
+      "experienceRequirements": {"monthsOfExperience": 12}}</script></head>
+      <body><ul><li>CDI</li><li>Bac +5</li><li>Exp. 5 à 10 ans</li></ul><p>Pose deux fois la même question.</p></body></html>"""
+    job = _parse_detail(html, "https://www.hellowork.com/fr-fr/emplois/1.html")
+    assert job["description"].startswith("Exp. 5 à 10 ans. ") and experience_years(job["title"], job["description"]) == 5
+    for shown, n in (("Exp. 0 - 3 ans (débutants acceptés)", 0), ("Exp. 1 à 7 ans", 1), ("Exp. 5 ans", 5),
+                     ("Expérience : 5 ans minimum", 5)):
+        assert experience_years("Data Scientist", shown) == n, shown
