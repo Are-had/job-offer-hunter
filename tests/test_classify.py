@@ -322,7 +322,25 @@ def test_the_years_of_experience_an_offer_asks_for():
     for text in ("Fort de 30 ans d'expérience, notre cabinet recrute", "Fort de 10 ans d'expérience, notre cabinet recrute",
                  "stage de 6 mois, 2 ans de master", "CDI, 35h, Paris"):
         assert years("Ingénieur", text) is None, text
-    assert years("Data Engineer Senior", "") == 3 and years("Data Engineer Junior", "au moins 5 ans d'expérience") == 0
+    assert years("Data Engineer Senior", "") == 3 and years("Data Engineer Junior", "") == 0
+    assert years("Data Engineer Junior", "au moins 5 ans d'expérience") == 5  # the number asked wins
     assert outside_experience("2", "Dev", "5 ans d'expérience") == "asks for 5+ years, you look for up to 2 years"
     assert outside_experience("2", "Dev", "2 ans d'expérience") == outside_experience("", "Dev", "9 ans d'expérience") == ""
     assert outside_experience("0", "Dev", "Rien") == ""
+
+
+def test_the_job_websites_own_experience_field_and_numbers_beat_beginner_words():
+    """4 Dec 2026: offers from the user's results that were missed."""
+    from jobfinder.classify import experience_years as years
+    for text, n in (("Paris 1er - 75 CDI 40 000 - 60 000 € / an Services aux Entreprises Exp. 10 ans min. Lire dans l'app", 10),
+                    ("Démarrage : Immédiat Expérience requise : A partir de 5 ans Contexte", 5),
+                    ("Expérience : > 5 ans", 5), ("Expérience : < 6 mois", 0), ("CDI Exp. - 1 an", 0),
+                    ("Profil recherché Au moins 5 ans sur des projets IA et/ou formation", 5),
+                    ("Requirements Must have 8+ years of professional software engineering.", 8),
+                    ("Nous recrutons aussi des jeunes diplômés. A minima 7 ans d'expérience en ingénierie data", 7),
+                    ("une première expérience significative. Au moins 4 ans d'expérience dans la data", 4),
+                    ("Vous disposez d'une expérience d'au moins de deux ans dans le domaine", 2)):
+        assert years("Data Scientist", text) == n, text
+    for text in ("Durée attendue sur le poste : 3 ans", "Le Conseil départemental est élu pour 6 ans",
+                 "Great Place To Work France et Europe pendant 4 ans", "Avec plus de 100 ans d'expérience dans la santé"):
+        assert years("Data Scientist", text) is None, text

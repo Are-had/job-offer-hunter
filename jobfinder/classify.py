@@ -520,8 +520,9 @@ def outside_work_time(wanted, employment_type="", title="", text="") -> str:
 # the years of experience an offer asks for ('3 ans d'expérience', 'expérience exigée de 3 an(s)', '5+ years of experience')
 EXPERIENCES = {"0": "Beginner (no experience)", "1": "Up to 1 year", "2": "Up to 2 years", "3": "Up to 3 years",
                "5": "Up to 5 years"}
-_N = r"(\d{1,2}|un|une|deux|trois|quatre|cinq|six|sept|huit|dix|one|two|three|four|five|six|seven|eight|ten)"
-_TO = rf"(?:(?:[aà]|-|–|/|to|ou) ?(?:\d{{1,2}}|{_N[1:-1]}) ?)?"  # '3 à 5', 'deux à trois', '2/3': the first counts
+_NUMS = r"\d{1,2}|un|une|deux|trois|quatre|cinq|six|sept|huit|dix|one|two|three|four|five|six|seven|eight|ten"
+_N = rf"(?<!\d)({_NUMS})"  # never the '00' of '100 ans'
+_TO = rf"(?:(?:[aà]|-|–|/|to|ou) ?(?:{_NUMS}) ?)?"  # '3 à 5', 'deux à trois', '2/3': the first counts
 _WORDS = {"un": 1, "une": 1, "one": 1, "deux": 2, "two": 2, "trois": 3, "three": 3, "quatre": 4, "four": 4, "cinq": 5,
           "five": 5, "six": 6, "sept": 7, "seven": 7, "huit": 8, "eight": 8, "dix": 10, "ten": 10}
 _YEARS = r"(?:ans?|ann[eé]es?|an\(s\)|years?|yrs?)"
@@ -532,11 +533,20 @@ _ASKS = [  # each finds the smallest number of years asked ('3 à 5 ans' -> 3)
                rf"(?:d['’ ]? ?|de |of |d'une )?(?:\w+ ){{0,2}}?{_EXP}"),
     # 'expérience de 3 ans', 'expérience exigée de 3 an(s)', 'expérience professionnelle : 2 ans minimum', 'experience: 3 years'
     re.compile(rf"{_EXP} (?:\w+ ){{0,3}}?(?:de |d'au moins |d'|: ?|minimum |of |requise de |exig[eé]e de |at least )?"
-               rf"(?:au moins |minimum |at least )?{_N} ?\+? ?{_TO}{_YEARS}"),
+               rf"(?:au moins |minimum |at least )?(?:de )?{_N} ?\+? ?{_TO}{_YEARS}"),
     # 'au moins 3 ans dans un poste similaire', 'minimum 5 years in a similar role'
     re.compile(rf"(?:au moins|minimum|at least|a minimum of) {_N} ?\+? ?{_YEARS} (?:dans|en|sur|in|as|on) (?:un |une |a |an |le |la )?"
                rf"(?:poste|fonction|role|position|similar|similaire|equivalent)"),
+    re.compile(rf"(?:au moins|au minimum|a minima|minimum) (?:de )?{_N} ?\+? ?{_TO}{_YEARS} (?:sur|dans|en|d'|de) "),
+    re.compile(rf"(?:must have |have |with )?{_N} ?\+ ?(?:years?|yrs?) (?:of )?(?:professional|industry|relevant|hands-on|proven|"
+               rf"solid|software|work)"),
 ]
+# the job website's own field, believed first: Hellowork 'Exp. 10 ans min.' / 'Exp. - 1 an', Welcome to the Jungle
+# 'Expérience : > 5 ans' / '< 6 mois', APEC 'Expérience Minimum 3 ans', France Travail 'Expérience exigée de 3 An(s)'
+_FIELD_MORE = re.compile(rf"(?:\bexp\. ?(?:min\.? ?)?|exp[eé]rience (?:requise |exig[eé]e |souhait[eé]e |demand[eé]e )?"
+                         rf"?:? ?(?:>|≥|\+ de|plus de|minimum|de|[aà] partir de) ?)"
+                         rf"{_N} ?\+? ?{_TO}(?:ans?|an\(s\)|ann[eé]es?|years?)\b")
+_FIELD_LESS = re.compile(r"(?:\bexp\. ?|exp[eé]rience (?:requise )?:? ?)(?:-|<|moins d['e] ?) ?\d{1,2} ?(?:ans?|mois|years?|months?)\b")
 # a company's or a team's own history, not what is asked: 'fort de 30 ans d'expérience', 'depuis 20 ans'
 _NOT_ASKED = re.compile(r"(?:forts?e?s? de|riches? de|depuis|cumul\w*|notre|our|nos|with over|avec plus de \d{2}|plus de \d{2})"
                         r"\W*(?:\w+\W+){0,2}$")
@@ -548,9 +558,16 @@ _TITLE_YEARS = [(re.compile(r"\b(senior|sr\.?|confirm[eé]e?s?|exp[eé]riment[e�
 
 
 def experience_years(title="", text="") -> int | None:
-    """The fewest years of experience the offer asks for, or None when it does not say. A beginner's offer ('débutant
-    accepté', 'junior', 'jeune diplômé') counts 0; a 'senior' or 'confirmé' title at least 3 when the text gives no number."""
+    """The fewest years of experience the offer asks for, or None when it does not say. The job website's own field
+    ('Exp. 10 ans min.') first, then the years the text asks for; without a number, a beginner's offer ('débutant accepté',
+    'junior', 'jeune diplômé') counts 0 and a 'senior' or 'confirmé' title 3."""
     t = re.sub(r"\s+", " ", (text or "")[:8000].lower().replace("’", "'"))
+    field = [n for n in ((_WORDS.get(m.group(1)) if not m.group(1).isdigit() else int(m.group(1)))
+                         for m in _FIELD_MORE.finditer(t)) if n is not None and n <= 20]
+    if field:  # the website's own 'Exp. 10 ans min.' wins over the words of the text
+        return min(field)
+    if _FIELD_LESS.search(t):
+        return 0
     asked = []
     for rx in _ASKS:
         for m in rx.finditer(t):
@@ -560,11 +577,11 @@ def experience_years(title="", text="") -> int | None:
             n = _WORDS.get(n) if not n.isdigit() else int(n)
             if n is not None and n <= 15:  # 20, 30, 50 ans: a company's history
                 asked.append(n)
+    if asked:  # '3 ans d'expérience' wins over 'jeunes diplômés' or 'une première expérience' said elsewhere
+        return min(asked)
     tl = (title or "").lower()
     if _BEGINNER.search(t) or _TITLE_YEARS[1][0].search(tl):
         return 0
-    if asked:
-        return min(asked)
     return _TITLE_YEARS[0][1] if _TITLE_YEARS[0][0].search(tl) else None
 
 
